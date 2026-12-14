@@ -1,0 +1,43 @@
+# Rust
+/target/
+
+# Builds y portable (incluye exes y carpetas data/ de pruebas)
+/dist/
+
+# Datos de ejecución si se usa el modo portable en la raíz
+/data/
+portable.flag
+
+# Exports y registros personales
+*.fh2profile
+*.log
+
+# Documentación de trabajo privada
+/CLAUDE.md
+/docs/AUDITORIA.md
+/docs/INSIGHTS.md
+
+# Cobertura de pruebas
+*.profraw
+*.profdata
+lcov.info
+/coverage/
+
+# Configuración local de herramientas y editores
+/.claude/
+/.vs/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Secretos y temporales
+.env
+.env.*
+*.orig
+*.rej
+*.bak
+*.tmp
+*.swp
+*~

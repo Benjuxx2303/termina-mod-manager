@@ -1,0 +1,19 @@
+[package]
+name = "fh2mm-gui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "fh2mm-gui"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { workspace = true }
+rfd = { workspace = true }
+fh2mm-core = { workspace = true }
+tracing = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true }

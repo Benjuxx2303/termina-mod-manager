@@ -1,0 +1,10 @@
+id = "fh2-termina"
+name = "Fear & Hunger 2: Termina"
+engine = "rpgmaker-mv"
+content_root = "www"
+exe = "Game.exe"
+steam_app_id = 2171440
+save_dir = "www/save"
+managed_files = ["www/js/plugins.js", "www/index.html"]
+mod_roots = ["js", "data", "img", "audio", "fonts", "movies", "mods"]
+launch_args = []

@@ -1,0 +1,15 @@
+[package]
+name = "fh2mm-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "fh2mm"
+path = "src/main.rs"
+
+[dependencies]
+clap = { workspace = true }
+fh2mm-core = { workspace = true }
+tracing = { workspace = true }

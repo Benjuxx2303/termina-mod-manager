@@ -1,0 +1,29 @@
+# Juegos y lanzamiento
+
+Todo lo específico de un juego vive en su definición (`games/<id>.toml`). La
+definición de Fear & Hunger 2 está embebida; el usuario puede agregar más en
+`<data>/games/`. Los campos están documentados en
+[Formatos de archivo](file-formats.md).
+
+## Agregar un juego
+
+El asistente «Agregar juego» de la GUI elige la carpeta, detecta el motor y
+genera un borrador editable de la definición:
+
+- RPG Maker MV si existe `www/js/rpg_core.js`.
+- RPG Maker MZ si existe `js/rmmz_core.js` en la raíz.
+
+Un juego sin Steam no tiene `steam_app_id`. El mismo motor no implica
+compatibilidad de mods: los recursos cifrados o las estructuras distintas
+pueden no funcionar con overhauls.
+
+## Lanzamiento
+
+- **A través de Steam**: `steam://rungameid/<appid>`; mantiene Steam Input y el
+  tiempo de juego.
+- **Directo** (solo Windows): ejecuta el `exe` con `launch_args` y `game_dir`
+  como directorio de trabajo.
+- En Linux solo se ofrece el lanzamiento por Steam; `launch --exe` se rechaza
+  porque un `.exe` necesita Proton.
+- Ambos despliegan primero el perfil activo si «desplegar antes de lanzar» está
+  activado (por defecto), y ambos se bloquean si el juego ya está en ejecución.
