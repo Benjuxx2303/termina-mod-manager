@@ -331,6 +331,19 @@ pub fn set_profile_switch_saves(
     Ok(instance)
 }
 
+/// Opens the game folder of an instance in the system file manager.
+pub fn open_game_folder(data_root: &Path, id: &str) -> Result<PathBuf> {
+    let instance = load(data_root, id)?;
+    crate::fsutil::ensure_game_dir(&instance)?;
+    let dir = instance.game_dir;
+    open::that(&dir).map_err(|err| Error::Open {
+        path: dir.clone(),
+        message: err.to_string(),
+    })?;
+    tracing::info!(instance = id, path = %dir.display(), "game folder opened");
+    Ok(dir)
+}
+
 /// Deletes an instance and everything inside its data directory: profiles,
 /// save sets and backups. The game folder and the shared mod library of the
 /// game are not touched.
@@ -549,6 +562,28 @@ active_profile = "default"
             instance.game_dir,
             PathBuf::from("C:/Program Files (x86)/Steam/steamapps/common/Fear & Hunger 2 Termina")
         );
+    }
+
+    #[test]
+    fn open_game_folder_rejects_missing_directory() {
+        let (_tmp, data_root, game_dir) = setup();
+        let instance = create(&data_root, "Termina", &game_dir).unwrap();
+        fs::remove_dir_all(&game_dir).unwrap();
+
+        let err = open_game_folder(&data_root, &instance.id).unwrap_err();
+
+        assert!(matches!(err, Error::InvalidGameDir(path) if path == game_dir));
+    }
+
+    #[test]
+    fn open_game_folder_rejects_unknown_and_invalid_ids() {
+        let (_tmp, data_root, _game_dir) = setup();
+
+        let unknown = open_game_folder(&data_root, "missing").unwrap_err();
+        assert!(matches!(unknown, Error::NotFound { .. }));
+
+        let invalid = open_game_folder(&data_root, "../escape").unwrap_err();
+        assert!(matches!(invalid, Error::InvalidId(_)));
     }
 
     #[test]

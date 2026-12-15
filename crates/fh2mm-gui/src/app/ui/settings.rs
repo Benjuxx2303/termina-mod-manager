@@ -90,6 +90,9 @@ impl App {
                     .weak(),
                 );
             }
+            if ui.button(self.t("instance.open_folder")).clicked() {
+                actions.push(Action::OpenGameDir);
+            }
         } else {
             ui.label(RichText::new(self.t("header.no_instance")).weak());
         }

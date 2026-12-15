@@ -27,3 +27,9 @@ pueden no funcionar con overhauls.
   porque un `.exe` necesita Proton.
 - Ambos despliegan primero el perfil activo si «desplegar antes de lanzar» está
   activado (por defecto), y ambos se bloquean si el juego ya está en ejecución.
+
+## Carpeta del juego
+
+La carpeta del juego de la instancia se puede abrir en el gestor de archivos
+del sistema desde el menú «Más opciones» de la cabecera o desde Ajustes. Si la
+carpeta ya no existe, la GUI muestra `error.invalid_game_dir`.

@@ -26,3 +26,9 @@ overhauls.
   an `.exe` needs Proton.
 - Both deploy the active profile first if "deploy before launching" is enabled
   (the default), and both are blocked if the game is already running.
+
+## Game folder
+
+The instance's game folder can be opened in the system file manager from the
+header's "More options" menu or from Settings. If the folder no longer exists,
+the GUI reports `error.invalid_game_dir`.

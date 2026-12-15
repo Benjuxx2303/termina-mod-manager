@@ -253,6 +253,16 @@ impl App {
                         })));
                     }
                     ui.separator();
+                    if ui
+                        .add_enabled(
+                            has_instance,
+                            egui::Button::new(self.t("instance.open_folder")),
+                        )
+                        .clicked()
+                    {
+                        ui.close();
+                        right_actions.push(Action::OpenGameDir);
+                    }
                     if ui.button(self.t("instance.reload")).clicked() {
                         ui.close();
                         right_actions.push(Action::Reload);

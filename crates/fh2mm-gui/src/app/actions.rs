@@ -51,7 +51,8 @@ impl App {
             | Action::DetectGameFolder
             | Action::CancelInstanceForm
             | Action::ShowInstanceForm
-            | Action::BrowseGameDir) => self.apply_instance_action(action),
+            | Action::BrowseGameDir
+            | Action::OpenGameDir) => self.apply_instance_action(action),
             action @ (Action::SelectProfile(..)
             | Action::CreateProfile
             | Action::ShowProfileRename(..)
@@ -292,6 +293,24 @@ impl App {
                 self.show_instance_form = true;
             }
             Action::BrowseGameDir => self.open_folder_dialog(),
+            Action::OpenGameDir => {
+                let Some(instance_id) = self.instance_id.clone() else {
+                    return;
+                };
+                match instance::open_game_folder(&self.data_root, &instance_id) {
+                    Ok(dir) => {
+                        let message = self.tf(
+                            "instance.folder.opened",
+                            &[("path", dir.display().to_string())],
+                        );
+                        self.log(Level::Info, message);
+                    }
+                    Err(err) => {
+                        let message = self.error_text(&err);
+                        self.fail(message);
+                    }
+                }
+            }
             _ => {}
         }
     }

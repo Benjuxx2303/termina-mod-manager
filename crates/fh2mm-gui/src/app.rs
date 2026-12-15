@@ -309,6 +309,7 @@ enum Action {
     ToggleLog,
     SetShowConsole(bool),
     ShowInstanceForm,
+    OpenGameDir,
     ShowProfileForm,
     Start(Box<JobInput>),
 }
