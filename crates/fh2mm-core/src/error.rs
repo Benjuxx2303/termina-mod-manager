@@ -457,6 +457,15 @@ pub enum Error {
 
     #[error("could not start {}: {message}", .path.display())]
     Spawn { path: PathBuf, message: String },
+
+    #[error("could not check for updates: {message}")]
+    UpdateRequest { message: String },
+
+    #[error("the update server answered with HTTP status {status}")]
+    UpdateStatus { status: u16 },
+
+    #[error("invalid update response: {message}")]
+    UpdateResponse { message: String },
 }
 
 impl Error {
@@ -512,6 +521,9 @@ impl Error {
             Self::GameExeMissing(_) => "error.game_exe_missing",
             Self::NoSteamAppId => "error.no_steam_app_id",
             Self::Spawn { .. } => "error.spawn",
+            Self::UpdateRequest { .. } => "error.update_request",
+            Self::UpdateStatus { .. } => "error.update_status",
+            Self::UpdateResponse { .. } => "error.update_response",
         }
     }
 
@@ -609,6 +621,10 @@ impl Error {
                 ("path", path.display().to_string()),
                 ("message", message.clone()),
             ],
+            Self::UpdateRequest { message } | Self::UpdateResponse { message } => {
+                vec![("message", message.clone())]
+            }
+            Self::UpdateStatus { status } => vec![("status", status.to_string())],
         }
     }
 }
@@ -698,6 +714,23 @@ mod tests {
             GameDefinitionError::UnsafeRelative {
                 field: "content_root",
                 value: String::new(),
+            },
+        ];
+        for error in errors {
+            assert_translated(error.i18n_key());
+            let _ = error.i18n_args();
+        }
+    }
+
+    #[test]
+    fn update_error_keys_exist_in_both_languages() {
+        let errors = [
+            Error::UpdateRequest {
+                message: String::new(),
+            },
+            Error::UpdateStatus { status: 404 },
+            Error::UpdateResponse {
+                message: String::new(),
             },
         ];
         for error in errors {

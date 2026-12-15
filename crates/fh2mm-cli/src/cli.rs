@@ -86,6 +86,12 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: LangCommand,
     },
+
+    #[command(about = cli_help("cli.command.update"))]
+    Update {
+        #[arg(long, help = cli_help("cli.arg.update_check"))]
+        check: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]

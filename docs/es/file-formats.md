@@ -14,6 +14,7 @@ snapshot_limit = 20
 deploy_before_launch = true
 show_console = false
 confirm_save_set_switch = true     # pedir confirmación al enlazar un conjunto de guardados a un perfil
+check_updates = true               # ausente = comprobar al iniciar la GUI
 ```
 
 ## Definición de juego (`<id>.toml`)

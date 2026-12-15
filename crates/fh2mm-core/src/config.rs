@@ -48,6 +48,10 @@ pub struct Config {
     #[serde(default = "default_true")]
     pub confirm_save_set_switch: bool,
 
+    /// Check for updates when the GUI starts. `None` means enabled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_updates: Option<bool>,
+
     /// Schema of this file; 1 (absent) is the v1 format.
     #[serde(default = "legacy_schema")]
     pub schema: u32,
@@ -63,6 +67,7 @@ impl Default for Config {
             deploy_before_launch: true,
             show_console: None,
             confirm_save_set_switch: true,
+            check_updates: None,
             schema: SCHEMA,
         }
     }
@@ -133,6 +138,13 @@ pub fn set_show_console(data_root: &Path, show: bool) -> Result<()> {
 pub fn set_confirm_save_set_switch(data_root: &Path, enabled: bool) -> Result<()> {
     let mut config = load(data_root)?;
     config.confirm_save_set_switch = enabled;
+    save(data_root, &config)
+}
+
+/// Stores whether the GUI checks for updates on startup.
+pub fn set_check_updates(data_root: &Path, enabled: bool) -> Result<()> {
+    let mut config = load(data_root)?;
+    config.check_updates = Some(enabled);
     save(data_root, &config)
 }
 
@@ -235,6 +247,17 @@ mod tests {
         set_confirm_save_set_switch(tmp.path(), false).unwrap();
 
         assert!(!load(tmp.path()).unwrap().confirm_save_set_switch);
+    }
+
+    #[test]
+    fn check_updates_is_unset_by_default_and_round_trips() {
+        let tmp = tempdir().unwrap();
+
+        assert_eq!(load(tmp.path()).unwrap().check_updates, None);
+        assert_eq!(Config::default().check_updates, None);
+
+        set_check_updates(tmp.path(), false).unwrap();
+        assert_eq!(load(tmp.path()).unwrap().check_updates, Some(false));
     }
 
     #[test]

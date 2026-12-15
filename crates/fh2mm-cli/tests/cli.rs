@@ -77,9 +77,20 @@ fn help_lists_the_main_commands() {
 
     assert!(output.status.success());
     let text = stdout(&output);
-    for command in ["instance", "profile", "saveset", "mod", "deploy", "launch"] {
+    for command in [
+        "instance", "profile", "saveset", "mod", "deploy", "launch", "update",
+    ] {
         assert!(text.contains(command), "help should list {command}: {text}");
     }
+}
+
+#[test]
+fn update_help_documents_the_check_flag() {
+    let env = Environment::new();
+    let output = env.run(&["update", "--help"]);
+
+    assert!(output.status.success());
+    assert!(stdout(&output).contains("--check"));
 }
 
 #[test]

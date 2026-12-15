@@ -25,8 +25,13 @@ saveset open <id> | detach [--yes] | adopt [--name <n>] | switch-mode <keep|foll
 deploy [--dry-run] | restore [--yes] | repair
 launch [--steam | --exe] | conflicts | status
 lang check <code>
+update --check
 ```
 
 Use `--instance <id>` to select an instance other than the active one, and
 `fh2mm <command> --help` to see the options. `launch --exe` only works on
 Windows; on Linux the game must be launched through Steam.
+
+`update --check` queries the public GitHub Releases API and prints whether the
+installed version is up to date or which version is available, with its URL.
+It only checks; it does not download or replace anything.

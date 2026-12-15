@@ -67,6 +67,54 @@ impl App {
         ui.label(RichText::new(console_hint).weak());
 
         ui.separator();
+        ui.strong(self.t("settings.updates"));
+        let mut check_updates = self.check_updates;
+        if ui
+            .checkbox(&mut check_updates, self.t("settings.updates.check_startup"))
+            .changed()
+        {
+            actions.push(Action::SetCheckUpdates(check_updates));
+        }
+        let checking = self.update_check.is_some();
+        let check_label = if checking {
+            self.t("settings.updates.checking")
+        } else {
+            self.t("settings.updates.check_now")
+        };
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(!checking, egui::Button::new(check_label))
+                .clicked()
+            {
+                actions.push(Action::CheckUpdates);
+            }
+            if let Some(available) = &self.update_available
+                && ui
+                    .button(self.t("settings.updates.open_download"))
+                    .clicked()
+            {
+                actions.push(Action::OpenReleaseUrl(available.release_url.clone()));
+            }
+        });
+        let current = env!("CARGO_PKG_VERSION");
+        ui.label(
+            RichText::new(self.tf(
+                "settings.updates.current",
+                &[("version", current.to_string())],
+            ))
+            .weak(),
+        );
+        if let Some(available) = &self.update_available {
+            let text = self.tf(
+                "update.available.short",
+                &[("version", available.version.clone())],
+            );
+            ui.label(RichText::new(text).strong());
+        } else if let Some(note) = &self.update_note {
+            ui.label(RichText::new(note.clone()).weak());
+        }
+
+        ui.separator();
         ui.strong(self.t("settings.game_info"));
         if let Some(instance) = &self.current {
             let name = self.tf(

@@ -32,6 +32,24 @@ impl App {
             Action::SetPage(page) => self.page = page,
             Action::ToggleLog => self.show_log = !self.show_log,
             Action::SetShowConsole(show) => self.set_show_console(show),
+            Action::CheckUpdates => self.start_update_check(true),
+            Action::SetCheckUpdates(enabled) => {
+                if let Err(err) = config::set_check_updates(&self.data_root, enabled) {
+                    let message = self.error_text(&err);
+                    self.fail(message);
+                } else {
+                    self.check_updates = enabled;
+                    if enabled && self.update_check.is_none() {
+                        self.start_update_check(false);
+                    }
+                }
+            }
+            Action::OpenReleaseUrl(url) => {
+                if let Err(err) = update::open_release_page(&url) {
+                    let message = self.error_text(&err);
+                    self.fail(message);
+                }
+            }
             Action::Start(input) => self.start_job(*input),
             action @ (Action::ToggleMod { .. }
             | Action::MoveMod { .. }

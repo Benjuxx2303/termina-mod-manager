@@ -20,6 +20,7 @@ pub mod profile;
 pub mod saveset;
 pub mod snapshot;
 pub mod steam;
+pub mod update;
 mod warning;
 
 mod clock;

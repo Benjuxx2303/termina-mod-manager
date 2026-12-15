@@ -304,6 +304,15 @@ impl App {
             }
             ui.add_space(12.0);
             self.draw_status(ui);
+            if let Some(available) = self.update_available.clone() {
+                let label = self.tf(
+                    "update.available.button",
+                    &[("version", available.version.clone())],
+                );
+                if ui.button(RichText::new(label).color(ok_color())).clicked() {
+                    actions.push(Action::OpenReleaseUrl(available.release_url));
+                }
+            }
         });
         ui.add_space(4.0);
     }

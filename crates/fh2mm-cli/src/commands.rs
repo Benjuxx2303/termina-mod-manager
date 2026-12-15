@@ -21,6 +21,7 @@ mod lang;
 mod mods;
 mod profile;
 mod saveset;
+mod update;
 
 use common::resolve_instance;
 use deploy::{run_conflicts, run_deploy, run_launch, run_repair, run_restore, run_status};
@@ -29,6 +30,7 @@ use lang::run_lang;
 use mods::run_mod;
 use profile::run_profile;
 use saveset::run_saveset;
+use update::run_update;
 
 pub(crate) fn run(cli: Cli, data_root: &Path) -> Result<()> {
     if let Err(err) = logging::init(data_root) {
@@ -112,5 +114,6 @@ pub(crate) fn run(cli: Cli, data_root: &Path) -> Result<()> {
             run_status(data_root, &instance_id)
         }
         Command::Lang { command } => run_lang(data_root, command),
+        Command::Update { check } => run_update(check),
     }
 }

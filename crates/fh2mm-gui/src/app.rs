@@ -17,6 +17,7 @@ use fh2mm_core::modpack::{self, ModKind};
 use fh2mm_core::profile::{self, Profile};
 use fh2mm_core::saveset::{self, BackupInfo, SaveSet};
 use fh2mm_core::snapshot::{self, SnapshotInfo};
+use fh2mm_core::update::{self, UpdateCheck};
 use fh2mm_core::{Error, config, migrate, paths, steam};
 
 mod actions;
@@ -29,6 +30,7 @@ mod profiles;
 mod savesets;
 mod theme;
 mod ui;
+mod updates;
 mod widgets;
 
 use jobs::load_row;
@@ -311,8 +313,19 @@ enum Action {
     SetShowConsole(bool),
     ShowInstanceForm,
     OpenGameDir,
+    CheckUpdates,
+    SetCheckUpdates(bool),
+    OpenReleaseUrl(String),
     ShowProfileForm,
     Start(Box<JobInput>),
+}
+
+/// Data needed to start a job.
+/// Published update ready to be announced in the interface.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct UpdateAvailable {
+    version: String,
+    release_url: String,
 }
 
 /// Data needed to start a job.
@@ -372,6 +385,11 @@ pub struct App {
     show_log: bool,
     show_console: bool,
     console_owned: bool,
+    check_updates: bool,
+    update_check: Option<Receiver<fh2mm_core::Result<UpdateCheck>>>,
+    update_check_manual: bool,
+    update_available: Option<UpdateAvailable>,
+    update_note: Option<String>,
 }
 
 impl App {
@@ -392,6 +410,10 @@ impl App {
         let confirm_save_set_switch = config
             .as_ref()
             .map(|config| config.confirm_save_set_switch)
+            .unwrap_or(true);
+        let check_updates = config
+            .as_ref()
+            .and_then(|config| config.check_updates)
             .unwrap_or(true);
         let console_state = crate::console::init(show_console);
         let translator = Translator::load(Some(&data_root), &language);
@@ -446,6 +468,11 @@ impl App {
             show_log: false,
             show_console,
             console_owned: console_state.owned,
+            check_updates,
+            update_check: None,
+            update_check_manual: false,
+            update_available: None,
+            update_note: None,
         };
         match migrate::run_if_needed(&app.data_root) {
             Ok(Some(report)) => {
@@ -475,6 +502,9 @@ impl App {
         let started = app.t("activity.started");
         app.log(Level::Info, started);
         app.reload();
+        if app.check_updates {
+            app.start_update_check(false);
+        }
         app
     }
 
@@ -794,6 +824,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         self.poll_job(&ctx);
         self.poll_dialog(&ctx);
+        self.poll_update_check(&ctx);
         self.handle_dropped_files(&ctx);
 
         let hovering = ctx.input(|input| !input.raw.hovered_files.is_empty());

@@ -14,6 +14,7 @@ snapshot_limit = 20
 deploy_before_launch = true
 show_console = false
 confirm_save_set_switch = true     # ask before linking a save set to a profile
+check_updates = true               # absent = check on GUI startup
 ```
 
 ## Game definition (`<id>.toml`)
