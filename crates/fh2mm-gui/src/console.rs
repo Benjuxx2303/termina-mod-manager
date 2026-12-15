@@ -1,9 +1,14 @@
-//! Shows or hides the console window that the executable owns.
+//! Manages the console window of the GUI process on Windows.
 //!
-//! A console shared with the terminal the user launched us from is never
-//! touched: hiding somebody else's window would be surprising.
+//! The GUI is built as a Windows subsystem executable, so Windows does not
+//! create a console for it. When started from a terminal, the process attaches
+//! to that terminal's console and never hides it; otherwise a console is
+//! allocated on demand when the user asks to see it.
 
-/// Whether the console window belongs to this process only.
+/// Whether this process controls the console it uses.
+///
+/// `false` means the console belongs to the terminal that opened the app; in
+/// that case it is never shown, hidden, or replaced.
 #[derive(Debug, Clone, Copy)]
 pub struct ConsoleState {
     pub owned: bool,
@@ -11,23 +16,58 @@ pub struct ConsoleState {
 
 #[cfg(windows)]
 pub fn init(show: bool) -> ConsoleState {
-    let owned = owns_console();
-    if owned {
-        set_visible(show);
+    if attached_to_parent() {
+        return ConsoleState { owned: false };
     }
-    ConsoleState { owned }
+    if show {
+        ensure_console();
+    }
+    ConsoleState { owned: true }
 }
 
 #[cfg(windows)]
 pub fn set_visible(show: bool) {
-    if !owns_console() {
+    if is_shared() {
         return;
     }
-    let hwnd = unsafe { windows_sys::Win32::System::Console::GetConsoleWindow() };
-    if hwnd.is_null() {
+    if show {
+        ensure_console();
+        set_window_visible(true);
+    } else {
+        set_window_visible(false);
+    }
+}
+
+#[cfg(windows)]
+fn attached_to_parent() -> bool {
+    if current_window().is_some() {
+        return true;
+    }
+    let attached = unsafe {
+        windows_sys::Win32::System::Console::AttachConsole(
+            windows_sys::Win32::System::Console::ATTACH_PARENT_PROCESS,
+        )
+    };
+    attached != 0
+}
+
+/// Attaches to a terminal console, or allocates a new console window.
+#[cfg(windows)]
+fn ensure_console() {
+    if current_window().is_some() {
         return;
     }
-    let command = if show {
+    unsafe {
+        windows_sys::Win32::System::Console::AllocConsole();
+    }
+}
+
+#[cfg(windows)]
+fn set_window_visible(visible: bool) {
+    let Some(hwnd) = current_window() else {
+        return;
+    };
+    let command = if visible {
         windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOW
     } else {
         windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE
@@ -37,10 +77,10 @@ pub fn set_visible(show: bool) {
     }
 }
 
-/// A console attached to a single process was created for us. When the user
-/// started the app from a terminal, more processes share it.
+/// A console shared with other processes belongs to the terminal the user
+/// launched the app from. A console allocated by `AllocConsole` has only us.
 #[cfg(windows)]
-fn owns_console() -> bool {
+fn is_shared() -> bool {
     let mut processes = [0u32; 8];
     let count = unsafe {
         windows_sys::Win32::System::Console::GetConsoleProcessList(
@@ -48,7 +88,13 @@ fn owns_console() -> bool {
             processes.len() as u32,
         )
     };
-    count == 1
+    count > 1
+}
+
+#[cfg(windows)]
+fn current_window() -> Option<windows_sys::Win32::Foundation::HWND> {
+    let hwnd = unsafe { windows_sys::Win32::System::Console::GetConsoleWindow() };
+    (!hwnd.is_null()).then_some(hwnd)
 }
 
 #[cfg(not(windows))]

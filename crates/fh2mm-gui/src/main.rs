@@ -3,6 +3,10 @@
 //! All game and mod logic lives in `fh2mm-core`; this crate only draws the
 //! window and forwards user actions to the core.
 
+// No console window is created on Windows; `console` attaches or allocates one
+// only when needed.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 mod app;
 mod console;
 
