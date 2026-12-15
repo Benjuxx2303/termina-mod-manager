@@ -48,6 +48,7 @@ impl App {
             | Action::RequestDeleteInstance(..)
             | Action::DeleteInstance(..)
             | Action::DetectSteam
+            | Action::DetectSteamGame
             | Action::DetectGameFolder
             | Action::CancelInstanceForm
             | Action::ShowInstanceForm
@@ -281,6 +282,7 @@ impl App {
                 }
             },
             Action::DetectGameFolder => self.detect_game_folder(),
+            Action::DetectSteamGame => self.detect_steam_game(),
             Action::CancelInstanceForm => {
                 self.show_instance_form = false;
                 self.reset_instance_form();

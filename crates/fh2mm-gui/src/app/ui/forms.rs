@@ -98,11 +98,20 @@ impl App {
                     ui.end_row();
 
                     ui.label(app_id_label);
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.new_steam_app_id)
-                            .hint_text(app_id_hint)
-                            .desired_width(420.0),
-                    );
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.new_steam_app_id)
+                                .hint_text(app_id_hint)
+                                .desired_width(340.0),
+                        );
+                        if ui
+                            .button(self.t("game.wizard.detect_steam"))
+                            .on_hover_text(self.t("game.wizard.detect_steam_hint"))
+                            .clicked()
+                        {
+                            actions.push(Action::DetectSteamGame);
+                        }
+                    });
                     ui.end_row();
                 });
 

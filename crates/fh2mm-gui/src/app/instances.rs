@@ -35,12 +35,127 @@ impl App {
             return;
         }
         match game::detect(&self.data_root, dir) {
-            Ok(definition) => self.apply_detected_game(definition),
+            Ok(mut definition) => {
+                self.apply_steam_lookup(&mut definition, Some(dir));
+                self.apply_detected_game(definition);
+            }
             Err(err) => {
                 let message = self.error_text(&err);
                 self.fail(message);
             }
         }
+    }
+
+    /// Fills the Steam AppID (and the Steam name for folder-derived drafts)
+    /// from the local Steam manifests.
+    fn apply_steam_lookup(&mut self, definition: &mut GameDefinition, dir: Option<&Path>) {
+        if definition.steam_app_id.is_some() {
+            return;
+        }
+        let found = dir
+            .and_then(|dir| steam::detect_app_by_dir(dir).ok().flatten())
+            .or_else(|| steam::detect_app_by_name(&definition.name).ok().flatten());
+        let Some(app) = found else {
+            return;
+        };
+        definition.steam_app_id = Some(app.app_id);
+        let folder_name = dir
+            .and_then(|dir| dir.file_name())
+            .and_then(|name| name.to_str());
+        let derived_from_folder = folder_name
+            .is_some_and(|folder| folder.trim().eq_ignore_ascii_case(definition.name.trim()));
+        if derived_from_folder && !app.name.trim().is_empty() {
+            let old_name = definition.name.clone();
+            let old_slug = paths::slugify(&old_name);
+            definition.name = app.name.clone();
+            if old_slug.as_deref() == Some(definition.id.as_str())
+                && let Some(new_id) = paths::slugify(&app.name)
+            {
+                definition.id = new_id;
+            }
+        }
+        let message = self.tf(
+            "game.wizard.steam.app_found",
+            &[("id", app.app_id.to_string())],
+        );
+        self.log(Level::Info, message);
+    }
+
+    pub(in crate::app) fn detect_steam_game(&mut self) {
+        let app_id_text = self.new_steam_app_id.trim().to_string();
+        if !app_id_text.is_empty() {
+            let app_id = match app_id_text.parse::<u32>() {
+                Ok(value) => value,
+                Err(_) => {
+                    let message = self.t("game.wizard.app_id_invalid");
+                    self.fail(message);
+                    return;
+                }
+            };
+            match steam::detect_app_by_id(app_id) {
+                Ok(Some(app)) => {
+                    self.new_game_name = app.name.clone();
+                    let message = self.tf("game.wizard.steam.name_found", &[("name", app.name)]);
+                    self.log(Level::Info, message);
+                }
+                Ok(None) => {
+                    let message = self.t("game.wizard.steam.not_found");
+                    self.fail(message);
+                }
+                Err(err) => {
+                    let message = self.error_text(&err);
+                    self.fail(message);
+                }
+            }
+            return;
+        }
+        let name = self.new_game_name.trim().to_string();
+        if !name.is_empty() {
+            match steam::detect_app_by_name(&name) {
+                Ok(Some(app)) => {
+                    self.new_steam_app_id = app.app_id.to_string();
+                    let message = self.tf(
+                        "game.wizard.steam.app_found",
+                        &[("id", app.app_id.to_string())],
+                    );
+                    self.log(Level::Info, message);
+                }
+                Ok(None) => {
+                    let message = self.t("game.wizard.steam.not_found");
+                    self.fail(message);
+                }
+                Err(err) => {
+                    let message = self.error_text(&err);
+                    self.fail(message);
+                }
+            }
+            return;
+        }
+        let dir_text = self.new_instance_dir.trim().to_string();
+        if !dir_text.is_empty() {
+            match steam::detect_app_by_dir(Path::new(&dir_text)) {
+                Ok(Some(app)) => {
+                    self.new_steam_app_id = app.app_id.to_string();
+                    self.new_game_name = app.name.clone();
+                    let message = self.tf(
+                        "game.wizard.steam.app_found",
+                        &[("id", app.app_id.to_string())],
+                    );
+                    self.log(Level::Info, message);
+                }
+                Ok(None) => {
+                    let message = self.t("game.wizard.steam.not_found");
+                    self.fail(message);
+                }
+                Err(err) => {
+                    let message = self.error_text(&err);
+                    self.fail(message);
+                }
+            }
+            return;
+        }
+        let message = self.t("game.wizard.steam.need_input");
+        self.fail(message);
     }
 
     pub(in crate::app) fn create_instance(&mut self) {
@@ -109,6 +224,15 @@ impl App {
                 }
             }
         };
+        if definition.steam_app_id.is_none() {
+            let found = steam::detect_app_by_name(&definition.name)
+                .ok()
+                .flatten()
+                .or_else(|| steam::detect_app_by_dir(dir).ok().flatten());
+            if let Some(app) = found {
+                definition.steam_app_id = Some(app.app_id);
+            }
+        }
 
         let existing = game::load(&self.data_root, &game_id).ok();
         if existing.as_ref() != Some(&definition) {

@@ -32,3 +32,20 @@ overhauls.
 The instance's game folder can be opened in the system file manager from the
 header's "More options" menu or from Settings. If the folder no longer exists,
 the GUI reports `error.invalid_game_dir`.
+
+## Steam metadata
+
+When adding an instance, the game's Steam AppID and display name are looked up
+in the local Steam manifests (`libraryfolders.vdf` and `appmanifest_*.acf`),
+offline and without calling any web API:
+
+- By folder: the installation folder is compared with each manifest's
+  `steamapps/common/<installdir>`.
+- By name: the game name is compared (case-insensitively) with the manifest
+  `name` or the install folder name; this fills the AppID.
+- By AppID: the manifest with that ID fills the game name.
+
+The wizard's "Detect from Steam" button uses the AppID when present and the
+name otherwise; "Detect engine" and instance creation also fill the AppID when
+the game is installed through Steam. Games not installed through Steam keep the
+AppID field manual.

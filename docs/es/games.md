@@ -33,3 +33,21 @@ pueden no funcionar con overhauls.
 La carpeta del juego de la instancia se puede abrir en el gestor de archivos
 del sistema desde el menú «Más opciones» de la cabecera o desde Ajustes. Si la
 carpeta ya no existe, la GUI muestra `error.invalid_game_dir`.
+
+## Datos de Steam
+
+Al añadir una instancia, el AppID y el nombre visible del juego se buscan en
+los manifiestos locales de Steam (`libraryfolders.vdf` y `appmanifest_*.acf`),
+sin conexión y sin llamar a ninguna API web:
+
+- Por carpeta: se compara la carpeta de instalación con
+  `steamapps/common/<installdir>` de cada manifiesto.
+- Por nombre: se compara el nombre del juego (sin distinguir mayúsculas) con el
+  `name` del manifiesto o con el nombre de la carpeta de instalación; rellena el
+  AppID.
+- Por AppID: el manifiesto con ese ID rellena el nombre del juego.
+
+El botón «Detectar en Steam» del asistente usa el AppID si está escrito y si no
+el nombre; «Detectar motor» y la creación de la instancia también completan el
+AppID si el juego está instalado mediante Steam. Los juegos no instalados por
+Steam mantienen el AppID manual.

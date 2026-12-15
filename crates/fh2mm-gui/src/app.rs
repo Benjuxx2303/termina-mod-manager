@@ -259,6 +259,7 @@ enum Action {
     RequestDeleteInstance(String, String),
     DeleteInstance(String),
     DetectSteam,
+    DetectSteamGame,
     DetectGameFolder,
     SetDeployBeforeLaunch(bool),
     CreateProfile,
