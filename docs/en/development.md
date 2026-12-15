@@ -4,9 +4,11 @@
 
 Requires Rust 1.88 or later (edition 2024) and a C++ compiler: MSVC Build Tools
 on Windows or `g++` on Linux, because the RAR extractor compiles embedded
-libunrar. On Linux, the GUI needs `pkg-config` and the X11, Wayland and OpenGL
-development libraries (`libxkbcommon-dev`, `libwayland-dev`, `libx11-dev`,
-`libxcb*-dev`, `libgl1-mesa-dev`, `libegl1-mesa-dev`).
+libunrar and the TLS backend (`aws-lc-rs` from `ureq`) compiles C code. Both
+also need `cmake` on Linux (`apt install cmake`; GitHub's `ubuntu-latest` runner
+includes it). On Linux, the GUI needs `pkg-config` and the X11, Wayland and
+OpenGL development libraries (`libxkbcommon-dev`, `libwayland-dev`,
+`libx11-dev`, `libxcb*-dev`, `libgl1-mesa-dev`, `libegl1-mesa-dev`).
 
 ```
 cargo check --workspace
