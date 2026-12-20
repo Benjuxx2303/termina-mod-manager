@@ -32,7 +32,11 @@ Goal: bring `game_dir` to the state of the active profile.
   manager, `deploy` aborts before creating backups and asks you to verify the
   files in Steam.
 - `restore` removes everything deployed and puts the originals back: the game
-  is left as Steam installed it.
+  is left as Steam installed it. It is resumable: after each entry the
+  remaining ones are rewritten to `deployed.json`. If an entry has no backup
+  (for example because an interrupted earlier restore already put it back),
+  the game file is left untouched and a warning asks to verify the game files
+  in Steam.
 - Hardlinks are never used inside the save folder.
 - Nothing outside `deployed.json` and the backup is touched, except for moving
   originals.
@@ -45,7 +49,14 @@ Goal: bring `game_dir` to the state of the active profile.
 - Every resulting path is validated inside `game_dir`, the instance directory
   or the game library.
 - Paths with `..`, absolute paths or drive letters are rejected when
-  extracting archives.
+  extracting archives; so are names Win32 would reinterpret (`:`, control
+  characters, trailing dots or spaces, reserved devices such as `CON`/`NUL`).
+  The same validation runs on every `safe_join` and on `mod.toml` paths when a
+  mod is loaded.
+- In the GUI, destructive actions and the header menu are disabled while a
+  background job is running, queued imports wait for open dialogs, and actions
+  applied while a job is active show `activity.busy` instead of mutating the
+  same state as the worker.
 - Nothing is ever deleted outside the instance directory, `games/<game_id>/`
   or what is listed in `deployed.json`.
 - Destructive actions follow this pattern: the core computes a plan, the

@@ -11,9 +11,12 @@ juego hasta el próximo despliegue.
 1. Copiar el archivo original a `games/<game>/downloads/`.
 2. Extraer a `games/<game>/tmp/` (`.zip` con `zip`, `.7z` con `sevenz-rust2`,
    `.rar` con `unrar`).
-3. Rechazar entradas con `..`, rutas absolutas o letra de unidad (zip-slip).
-   Para `.rar` también se rechazan enlaces (simbólicos o de reparse), archivos
-   cifrados y archivos multivolumen.
+3. Rechazar entradas con `..`, rutas absolutas o letra de unidad (zip-slip), y
+   nombres que Win32 reinterpretaría (`:`, caracteres de control, puntos o
+   espacios finales, dispositivos reservados como `CON` o `NUL`, también
+   `NUL.txt`). Las barras invertidas se tratan como separadores en todas las
+   plataformas. Para `.rar` también se rechazan enlaces (simbólicos o de
+   reparse), archivos cifrados y archivos multivolumen.
 4. Detectar la raíz del mod: quitar una carpeta superior redundante y agregar
    `content_root` cuando falta (por ejemplo `js/...` → `www/js/...`).
 5. Los mods que solo contienen `.js` se marcan `kind = "plugin"` y se colocan

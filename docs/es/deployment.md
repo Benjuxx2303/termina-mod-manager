@@ -31,7 +31,10 @@ Objetivo: llevar `game_dir` al estado del perfil activo.
   gestor, `deploy` aborta antes de crear respaldos y pide verificar los archivos
   en Steam.
 - `restore` quita todo lo desplegado y devuelve los originales: el juego queda
-  como lo instaló Steam.
+  como lo instaló Steam. Es reanudable: tras cada entrada se reescriben en
+  `deployed.json` las que faltan. Si una entrada no tiene respaldo (por ejemplo
+  porque una restauración interrumpida ya devolvió el original), el archivo del
+  juego no se toca y un aviso pide verificar los archivos en Steam.
 - Nunca se usan enlaces duros dentro de la carpeta de guardados.
 - No se toca nada fuera de `deployed.json` y del respaldo, salvo mover
   originales.
@@ -45,7 +48,15 @@ Objetivo: llevar `game_dir` al estado del perfil activo.
 - Toda ruta resultante se valida dentro de `game_dir`, del directorio de la
   instancia o de la biblioteca del juego.
 - Se rechazan rutas con `..`, absolutas o con letra de unidad al extraer
-  archivos comprimidos.
+  archivos comprimidos; también los nombres que Win32 reinterpretaría (`:`,
+  caracteres de control, puntos o espacios finales, dispositivos reservados
+  como `CON`/`NUL`). La misma validación se aplica en todo `safe_join` y a las
+  rutas de `mod.toml` al cargar un mod.
+- En la GUI, las acciones destructivas y el menú de la cabecera se deshabilitan
+  mientras corre un job en segundo plano, las importaciones en cola esperan a
+  que se cierren los diálogos abiertos y las acciones que llegan con un job
+  activo muestran `activity.busy` en lugar de mutar el mismo estado que el
+  worker.
 - Nunca se borra nada fuera del directorio de la instancia, de
   `games/<game_id>/` o de lo que figure en `deployed.json`.
 - Las acciones destructivas siguen este patrón: el core calcula un plan, la

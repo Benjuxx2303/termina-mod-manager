@@ -10,9 +10,12 @@ game, but already deployed files stay in the game until the next deployment.
 1. Copy the original archive to `games/<game>/downloads/`.
 2. Extract to `games/<game>/tmp/` (`.zip` with `zip`, `.7z` with
    `sevenz-rust2`, `.rar` with `unrar`).
-3. Reject entries with `..`, absolute paths or a drive letter (zip-slip). For
-   `.rar`, links (symbolic or reparse), encrypted files and multi-volume
-   archives are also rejected.
+3. Reject entries with `..`, absolute paths or a drive letter (zip-slip), and
+   names Win32 would reinterpret (`:`, control characters, trailing dots or
+   spaces, reserved devices such as `CON` or `NUL`, also `NUL.txt`).
+   Backslashes are treated as separators on every platform. For `.rar`, links
+   (symbolic or reparse), encrypted files and multi-volume archives are also
+   rejected.
 4. Detect the mod root: drop a redundant top-level folder and add
    `content_root` when missing (for example `js/...` → `www/js/...`).
 5. Mods that contain only `.js` are marked `kind = "plugin"` and placed under

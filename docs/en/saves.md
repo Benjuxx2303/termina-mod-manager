@@ -18,8 +18,8 @@ original game does not bring back old saves. Each set lives in
   disabled in Settings or with "don't ask again"). If the profile is active,
   the change is applied immediately after a backup; otherwise it is applied
   when the profile is activated.
-- When an installation is adopted, existing saves are moved (after a backup)
-  into the "Original" save set.
+- When an installation is adopted, existing saves are copied (after a backup)
+  into the "Original" save set and the game folder is replaced atomically.
 
 ## Operations
 
@@ -55,6 +55,18 @@ open folder, back up, restore a backup and "Stop managing saves".
   (`error.unexpected_save_link`).
 - Restoring a backup overwrites the set after confirmation and keeps a copy of
   the current state first. Backups are never deleted automatically.
+- Writes are atomic: files are copied to a hidden temporary sibling
+  (`.name.tmp-<pid>-<n>`) and renamed into place; a save folder or a set is
+  built in a hidden sibling (`.saves.new-…`) and swapped with renames, leaving
+  the previous copy as `.saves.old-…` until it is deleted. Leftovers from an
+  interruption are repaired on the next save operation.
+- New backups are built in a hidden `.partial-<date>` folder inside `backups/`
+  and renamed when complete; `backups()` and restore ignore hidden entries.
+- While a switch, detach, adoption or backup restore is in progress, the
+  intention is recorded in `savesets/<instance>/.switch.json`. If the process
+  is interrupted, the next save operation finishes it (syncing the game folder
+  with the previous set only when the recorded phase says so, never over a
+  restored backup).
 - When restoring the original game, the confirmation states that saves are not
   modified.
 

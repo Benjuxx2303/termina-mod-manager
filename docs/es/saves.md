@@ -19,8 +19,9 @@ en `instances/<inst>/savesets/<id>/saves/`; la instancia guarda
   desactive en Ajustes o con «no volver a preguntar»). Si el perfil está
   activo, el cambio se aplica al momento después de un respaldo; si no, se
   aplica al activar el perfil.
-- Al adoptar una instalación, los guardados existentes se mueven (después de un
-  respaldo) al conjunto «Original».
+- Al adoptar una instalación, los guardados existentes se copian (después de un
+  respaldo) al conjunto «Original» y la carpeta del juego se sustituye de forma
+  atómica.
 
 ## Operaciones
 
@@ -58,6 +59,21 @@ guardados».
 - Restaurar un respaldo sobrescribe el conjunto después de confirmar y guarda
   antes una copia del estado actual. Los respaldos nunca se borran
   automáticamente.
+- Las escrituras son atómicas: los archivos se copian a un temporal hermano
+  oculto (`.nombre.tmp-<pid>-<n>`) y se renombran sobre el destino; una
+  carpeta de guardados o un conjunto se construye en un hermano oculto
+  (`.saves.new-…`) y se intercambia con renombrados, dejando la copia anterior
+  como `.saves.old-…` hasta borrarla. Los restos de una interrupción se reparan
+  en la siguiente operación de guardados.
+- Los respaldos nuevos se construyen en una carpeta oculta `.partial-<fecha>`
+  dentro de `backups/` y se renombran al terminar; `backups()` y la
+  restauración ignoran las entradas ocultas.
+- Mientras hay un cambio de conjunto, desvinculación, adopción o restauración
+  de respaldo en curso, la intención queda en
+  `savesets/<instance>/.switch.json`. Si el proceso se interrumpe, la siguiente
+  operación de guardados lo termina (sincroniza la carpeta del juego con el
+  conjunto anterior solo cuando la fase registrada lo indica y nunca sobre un
+  respaldo recién restaurado).
 - Al restaurar el juego original, la confirmación indica que los guardados no
   se modifican.
 
