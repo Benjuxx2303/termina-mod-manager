@@ -31,6 +31,7 @@ impl Action {
                 | Self::ConfirmDeleteSaveSet(_)
                 | Self::ConfirmDetachSaves
                 | Self::SetSwitchMode(_)
+                | Self::RequestLinkProfileSaveSet(_)
                 | Self::LinkProfileSaveSet(_)
                 | Self::SaveSnapshot
                 | Self::ApplyLoadSnapshot(_)

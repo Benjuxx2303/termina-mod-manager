@@ -104,7 +104,9 @@ pub(super) fn run_switch(
     let mut journal = journal.clone();
 
     if journal.phase == PHASE_SYNC {
-        if let Some(from) = journal.sync_into.clone() {
+        if let Some(from) = journal.sync_into.clone()
+            && game.is_dir()
+        {
             let active_saves = set_saves(data_root, instance_id, &from);
             paths::ensure_dir(&active_saves)?;
             merge_dir_contents(&game, &active_saves)?;
@@ -114,6 +116,7 @@ pub(super) fn run_switch(
     }
 
     recover_dir(&game)?;
+    recover_dir(&target)?;
     replace_dir(&game, |staging| copy_dir_contents(&target, staging))?;
 
     if instance.active_save_set.as_deref() != Some(journal.to.as_str()) {
