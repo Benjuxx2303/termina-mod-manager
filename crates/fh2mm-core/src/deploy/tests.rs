@@ -294,6 +294,113 @@ fn restore_plan_without_deployment_is_empty() {
 }
 
 #[test]
+fn restore_keeps_restored_originals_when_retrying_after_an_interruption() {
+    let (_tmp, data_root, instance_id) = setup();
+    let instance_dir = paths::instance_dir(&data_root, &instance_id);
+    let game = game_dir(&data_root, &instance_id);
+    install_mod(
+        &instance_dir,
+        "alpha",
+        &[
+            ("www/js/plugins/Foo.js", b"mod foo"),
+            ("www/js/plugins/New.js", b"new"),
+        ],
+    );
+    set_profile(&instance_dir, "default", &[("alpha", true)]);
+    deploy_default(&data_root, &instance_id);
+
+    // Simulate a restore interrupted after the first entry: the original is
+    // back in the game and its backup consumed, yet deployed.json still lists
+    // both entries.
+    let manifest = load_manifest(&instance_dir).unwrap().unwrap();
+    let foo = manifest
+        .entries
+        .iter()
+        .find(|entry| entry.path.ends_with("Foo.js"))
+        .unwrap();
+    let foo_backup = foo.backup.clone().unwrap();
+    let backup_path = paths::safe_join(&paths::backup_dir(&instance_dir), &foo_backup).unwrap();
+    fs::copy(&backup_path, game.join("www/js/plugins/Foo.js")).unwrap();
+    fs::remove_file(&backup_path).unwrap();
+
+    let report = restore(&data_root, &instance_id).unwrap();
+
+    assert_eq!(
+        fs::read(game.join("www/js/plugins/Foo.js")).unwrap(),
+        b"original foo"
+    );
+    assert!(!game.join("www/js/plugins/New.js").exists());
+    assert!(report.warnings.iter().any(|warning| matches!(
+        warning,
+        Warning::OriginalBackupMissing { path } if path == &foo_backup
+    )));
+    assert!(!paths::deployed_file(&instance_dir).exists());
+}
+
+#[test]
+fn restore_progress_persists_only_pending_entries() {
+    let (_tmp, data_root, instance_id) = setup();
+    let instance_dir = paths::instance_dir(&data_root, &instance_id);
+    install_mod(
+        &instance_dir,
+        "alpha",
+        &[
+            ("www/js/plugins/Foo.js", b"mod foo"),
+            ("www/js/plugins/New.js", b"new"),
+        ],
+    );
+    set_profile(&instance_dir, "default", &[("alpha", true)]);
+    deploy_default(&data_root, &instance_id);
+    let manifest = load_manifest(&instance_dir).unwrap().unwrap();
+    assert!(manifest.entries.len() > 1);
+    let last = manifest.entries.last().unwrap().path.clone();
+
+    save_restore_progress(&instance_dir, &manifest, &manifest.entries[1..]).unwrap();
+
+    let remaining = load_manifest(&instance_dir).unwrap().unwrap();
+    assert_eq!(remaining.entries.len(), manifest.entries.len() - 1);
+    assert_eq!(remaining.entries.last().unwrap().path, last);
+
+    save_restore_progress(&instance_dir, &manifest, &[]).unwrap();
+
+    assert!(load_manifest(&instance_dir).unwrap().is_none());
+}
+
+#[test]
+fn restore_plan_skips_entries_with_missing_backup() {
+    let (_tmp, data_root, instance_id) = setup();
+    let instance_dir = paths::instance_dir(&data_root, &instance_id);
+    install_mod(
+        &instance_dir,
+        "alpha",
+        &[
+            ("www/js/plugins/Foo.js", b"mod foo"),
+            ("www/js/plugins/New.js", b"new"),
+        ],
+    );
+    set_profile(&instance_dir, "default", &[("alpha", true)]);
+    deploy_default(&data_root, &instance_id);
+    let manifest = load_manifest(&instance_dir).unwrap().unwrap();
+    let foo_backup = manifest
+        .entries
+        .iter()
+        .find(|entry| entry.path.ends_with("Foo.js"))
+        .and_then(|entry| entry.backup.clone())
+        .unwrap();
+    let backup_path = paths::safe_join(&paths::backup_dir(&instance_dir), &foo_backup).unwrap();
+    fs::remove_file(&backup_path).unwrap();
+
+    let plan = restore_plan(&data_root, &instance_id).unwrap();
+
+    assert!(!plan.removed.iter().any(|path| path.ends_with("Foo.js")));
+    assert!(plan.removed.iter().any(|path| path.ends_with("New.js")));
+    assert!(plan.warnings.iter().any(|warning| matches!(
+        warning,
+        Warning::OriginalBackupMissing { .. }
+    )));
+}
+
+#[test]
 fn deploy_is_idempotent() {
     let (_tmp, data_root, instance_id) = setup();
     let instance_dir = paths::instance_dir(&data_root, &instance_id);

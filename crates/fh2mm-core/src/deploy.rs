@@ -279,16 +279,28 @@ pub fn restore(data_root: &Path, instance_id: &str) -> Result<RestoreReport> {
         ..RestoreReport::default()
     };
 
-    for entry in &manifest.entries {
+    for (index, entry) in manifest.entries.iter().enumerate() {
         let dest = paths::safe_join(&instance.game_dir, &entry.path)?;
-        if remove_file_if_exists(&dest)? {
+        if let Some(backup) = &entry.backup {
+            let backup_path = paths::safe_join(&paths::backup_dir(&instance_dir), backup)?;
+            if backup_path.is_file() {
+                if remove_file_if_exists(&dest)? {
+                    report.removed.push(entry.path.clone());
+                }
+                move_file(&backup_path, &dest)?;
+                report.restored.push(backup.clone());
+            } else {
+                // An interrupted earlier restore may have consumed the backup
+                // after putting the original back. Never delete the
+                // destination without a backup to replace it.
+                report.warnings.push(Warning::OriginalBackupMissing {
+                    path: backup.clone(),
+                });
+            }
+        } else if remove_file_if_exists(&dest)? {
             report.removed.push(entry.path.clone());
         }
-        if let Some(backup) = &entry.backup
-            && restore_backup(&instance_dir, backup, &dest, &mut report.warnings)?
-        {
-            report.restored.push(backup.clone());
-        }
+        save_restore_progress(&instance_dir, &manifest, &manifest.entries[index + 1..])?;
     }
 
     remove_state_file(&paths::deployed_file(&instance_dir))?;
@@ -300,6 +312,27 @@ pub fn restore(data_root: &Path, instance_id: &str) -> Result<RestoreReport> {
         "game files restored"
     );
     Ok(report)
+}
+
+/// Writes the entries still pending to `deployed.json` so a restore interrupted
+/// halfway resumes with the remaining ones instead of touching restored files
+/// again. Removes the manifest once nothing is left.
+fn save_restore_progress(
+    instance_dir: &Path,
+    manifest: &Manifest,
+    remaining: &[Entry],
+) -> Result<()> {
+    if remaining.is_empty() {
+        remove_state_file(&paths::deployed_file(instance_dir))
+    } else {
+        let pending = Manifest {
+            version: manifest.version,
+            profile: manifest.profile.clone(),
+            deployed_at: manifest.deployed_at.clone(),
+            entries: remaining.to_vec(),
+        };
+        write_manifest(instance_dir, &pending)
+    }
 }
 
 /// Computes what [`restore`] would do without touching the game or the state.
@@ -317,16 +350,18 @@ pub fn restore_plan(data_root: &Path, instance_id: &str) -> Result<RestorePlan> 
     };
     let backup_root = paths::backup_dir(&instance_dir);
     for entry in &manifest.entries {
-        plan.removed.push(entry.path.clone());
         if let Some(backup) = &entry.backup {
             let backup_path = paths::safe_join(&backup_root, backup)?;
             if backup_path.is_file() {
+                plan.removed.push(entry.path.clone());
                 plan.restored.push(backup.clone());
             } else {
                 plan.warnings.push(Warning::OriginalBackupMissing {
                     path: backup.clone(),
                 });
             }
+        } else {
+            plan.removed.push(entry.path.clone());
         }
     }
     Ok(plan)
