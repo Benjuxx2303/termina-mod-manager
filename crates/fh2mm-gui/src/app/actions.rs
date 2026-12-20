@@ -3,8 +3,50 @@ use super::*;
 
 // Dispatch of the actions collected while drawing.
 
+impl Action {
+    /// Actions that touch the instance, profile, save-set or library state on
+    /// disk. They must not run while a background job is writing the same data.
+    fn mutates_state(&self) -> bool {
+        matches!(
+            self,
+            Self::SelectInstance(_)
+                | Self::ToggleMod { .. }
+                | Self::MoveMod { .. }
+                | Self::RemoveMod(_)
+                | Self::DeleteMod(_)
+                | Self::AddMod(_)
+                | Self::CreateInstance
+                | Self::DeleteInstance(_)
+                | Self::CreateProfile
+                | Self::RenameProfile
+                | Self::DeleteProfile(_)
+                | Self::ClearProfileSaveSet
+                | Self::BackupSaveSet
+                | Self::RestoreBackup(_)
+                | Self::AdoptSaves
+                | Self::ActivateSaveSet(_)
+                | Self::CreateSaveSet(_)
+                | Self::CloneSaveSet { .. }
+                | Self::RenameSaveSet { .. }
+                | Self::ConfirmDeleteSaveSet(_)
+                | Self::ConfirmDetachSaves
+                | Self::SetSwitchMode(_)
+                | Self::LinkProfileSaveSet(_)
+                | Self::SaveSnapshot
+                | Self::ApplyLoadSnapshot(_)
+                | Self::ApplyRestoreProfile
+                | Self::ApplyLoadFile(_)
+        )
+    }
+}
+
 impl App {
     pub(in crate::app) fn apply(&mut self, action: Action) {
+        if action.mutates_state() && self.job.is_some() {
+            let message = self.t("activity.busy");
+            self.fail(message);
+            return;
+        }
         match action {
             Action::Reload => self.reload(),
             Action::ClearLogs => self.logs.clear(),

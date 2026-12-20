@@ -202,7 +202,11 @@ impl App {
                 }
                 if has_app_id || direct_launch {
                     let launch_menu = ui.menu_button(RichText::new("▾").size(14.0), |ui| {
-                        if has_app_id && ui.button(self.t("launch.steam")).clicked() {
+                        if has_app_id
+                            && ui
+                                .add_enabled(!busy, egui::Button::new(self.t("launch.steam")))
+                                .clicked()
+                        {
                             ui.close();
                             right_actions.push(Action::Start(Box::new(JobInput {
                                 job: Job::LaunchSteam,
@@ -210,7 +214,11 @@ impl App {
                                 profile_id: None,
                             })));
                         }
-                        if direct_launch && ui.button(self.t("header.launch_direct")).clicked() {
+                        if direct_launch
+                            && ui
+                                .add_enabled(!busy, egui::Button::new(self.t("header.launch_direct")))
+                                .clicked()
+                        {
                             ui.close();
                             right_actions.push(Action::Start(Box::new(JobInput {
                                 job: Job::LaunchExe,
@@ -227,7 +235,10 @@ impl App {
                 let pending = self.status.as_ref().is_some_and(|status| status.pending);
                 let more = ui.menu_button("⋯", |ui| {
                     if ui
-                        .add_enabled(has_instance, egui::Button::new(self.t("deploy.button")))
+                        .add_enabled(
+                            !busy && has_instance,
+                            egui::Button::new(self.t("deploy.button")),
+                        )
                         .clicked()
                     {
                         ui.close();
@@ -237,12 +248,18 @@ impl App {
                             profile_id: None,
                         })));
                     }
-                    if ui.button(self.t("deploy.restore_button")).clicked() {
+                    if ui
+                        .add_enabled(!busy, egui::Button::new(self.t("deploy.restore_button")))
+                        .clicked()
+                    {
                         ui.close();
                         right_actions.push(Action::RequestRestore);
                     }
                     if ui
-                        .add_enabled(pending, egui::Button::new(self.t("deploy.repair_button")))
+                        .add_enabled(
+                            !busy && pending,
+                            egui::Button::new(self.t("deploy.repair_button")),
+                        )
                         .clicked()
                     {
                         ui.close();
@@ -272,7 +289,10 @@ impl App {
                         right_actions.push(Action::ShowInstanceForm);
                     }
                     if ui
-                        .add_enabled(has_instance, egui::Button::new(self.t("instance.delete")))
+                        .add_enabled(
+                            !busy && has_instance,
+                            egui::Button::new(self.t("instance.delete")),
+                        )
                         .clicked()
                         && let Some(instance) = &self.current
                     {

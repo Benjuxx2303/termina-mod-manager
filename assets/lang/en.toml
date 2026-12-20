@@ -323,6 +323,7 @@ reviewed = true
 "activity.empty" = "No activity yet."
 "activity.started" = "Termina Mod Manager started."
 "activity.started_job" = "{label}…"
+"activity.busy" = "Wait for the current operation to finish."
 "activity.unexpected_end" = "The operation ended unexpectedly."
 "activity.select_instance" = "Select an instance before continuing."
 "activity.select_instance_import" = "Select an instance before importing mods."

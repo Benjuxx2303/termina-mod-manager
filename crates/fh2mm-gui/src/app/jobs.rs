@@ -7,6 +7,8 @@ use super::*;
 impl App {
     pub(in crate::app) fn start_job(&mut self, input: JobInput) {
         if self.job.is_some() {
+            let message = self.t("activity.busy");
+            self.fail(message);
             return;
         }
         let Some(instance_id) = self.instance_id.clone() else {
@@ -114,7 +116,9 @@ impl App {
     }
 
     pub(in crate::app) fn start_next_import(&mut self) {
-        if self.job.is_some() || self.instance_id.is_none() {
+        let modal_open =
+            self.pending.is_some() || self.saveset_form.is_some() || self.dialog.is_some();
+        if !import_can_start(self.job.is_some(), self.instance_id.is_some(), modal_open) {
             return;
         }
         let Some(path) = self.import_queue.pop_front() else {
@@ -415,5 +419,29 @@ pub(in crate::app) fn job_label(tr: &Translator, input: &JobInput) -> String {
         Job::Repair => tr.t("job.repair"),
         Job::LaunchSteam => tr.t("job.launch"),
         Job::LaunchExe => tr.t("job.launch_exe"),
+    }
+}
+
+/// Whether a queued import may start now: no job running, an instance
+/// selected and no modal or native dialog open that could mutate the same
+/// state while the worker runs.
+pub(in crate::app) fn import_can_start(
+    has_job: bool,
+    has_instance: bool,
+    modal_open: bool,
+) -> bool {
+    !has_job && has_instance && !modal_open
+}
+
+#[cfg(test)]
+mod tests {
+    use super::import_can_start;
+
+    #[test]
+    fn imports_wait_for_the_job_and_open_dialogs() {
+        assert!(import_can_start(false, true, false));
+        assert!(!import_can_start(true, true, false));
+        assert!(!import_can_start(false, false, false));
+        assert!(!import_can_start(false, true, true));
     }
 }

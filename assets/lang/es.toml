@@ -323,6 +323,7 @@ reviewed = true
 "activity.empty" = "Sin actividad todavía."
 "activity.started" = "Termina Mod Manager iniciado."
 "activity.started_job" = "{label}…"
+"activity.busy" = "Espera a que termine la operación en curso."
 "activity.unexpected_end" = "La operación terminó de forma inesperada."
 "activity.select_instance" = "Selecciona una instancia antes de continuar."
 "activity.select_instance_import" = "Selecciona una instancia antes de importar mods."

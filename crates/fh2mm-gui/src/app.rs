@@ -892,38 +892,50 @@ impl eframe::App for App {
                 });
         });
 
-        if let Some(confirmed) = self.draw_confirm(&ctx)
-            && let Some(pending) = self.pending.take()
-            && confirmed
-        {
-            let dont_ask_again = pending.dont_ask_again;
-            match pending.what {
-                Confirm::Restore { .. } => actions.push(Action::Start(Box::new(JobInput {
-                    job: Job::Restore,
-                    import_path: None,
-                    profile_id: None,
-                }))),
-                Confirm::RemoveMod { id, .. } => actions.push(Action::RemoveMod(id)),
-                Confirm::DeleteMod { id, .. } => actions.push(Action::DeleteMod(id)),
-                Confirm::DeleteProfile { id, .. } => actions.push(Action::DeleteProfile(id)),
-                Confirm::DeleteInstance { id, .. } => actions.push(Action::DeleteInstance(id)),
-                Confirm::DeleteSaveSet { id, .. } => actions.push(Action::ConfirmDeleteSaveSet(id)),
-                Confirm::RestoreSaves { backup, .. } => actions.push(Action::RestoreBackup(backup)),
-                Confirm::EnableFollowProfile => {
-                    actions.push(Action::SetSwitchMode(ProfileSwitchSaves::FollowProfile))
-                }
-                Confirm::LinkProfileSaveSet { save_set } => {
-                    if dont_ask_again {
-                        actions.push(Action::SetConfirmSaveSetSwitch(false));
+        if let Some(confirmed) = self.draw_confirm(&ctx) {
+            if confirmed && self.job.is_some() {
+                // Keep the confirmation open so the user can retry once the
+                // running job ends.
+                let message = self.t("activity.busy");
+                self.fail(message);
+            } else if let Some(pending) = self.pending.take()
+                && confirmed
+            {
+                let dont_ask_again = pending.dont_ask_again;
+                match pending.what {
+                    Confirm::Restore { .. } => actions.push(Action::Start(Box::new(JobInput {
+                        job: Job::Restore,
+                        import_path: None,
+                        profile_id: None,
+                    }))),
+                    Confirm::RemoveMod { id, .. } => actions.push(Action::RemoveMod(id)),
+                    Confirm::DeleteMod { id, .. } => actions.push(Action::DeleteMod(id)),
+                    Confirm::DeleteProfile { id, .. } => actions.push(Action::DeleteProfile(id)),
+                    Confirm::DeleteInstance { id, .. } => {
+                        actions.push(Action::DeleteInstance(id))
                     }
-                    actions.push(Action::LinkProfileSaveSet(save_set));
+                    Confirm::DeleteSaveSet { id, .. } => {
+                        actions.push(Action::ConfirmDeleteSaveSet(id))
+                    }
+                    Confirm::RestoreSaves { backup, .. } => {
+                        actions.push(Action::RestoreBackup(backup))
+                    }
+                    Confirm::EnableFollowProfile => {
+                        actions.push(Action::SetSwitchMode(ProfileSwitchSaves::FollowProfile))
+                    }
+                    Confirm::LinkProfileSaveSet { save_set } => {
+                        if dont_ask_again {
+                            actions.push(Action::SetConfirmSaveSetSwitch(false));
+                        }
+                        actions.push(Action::LinkProfileSaveSet(save_set));
+                    }
+                    Confirm::DetachSaves => actions.push(Action::ConfirmDetachSaves),
+                    Confirm::DiscardProfileChanges { action, .. } => actions.push(match action {
+                        DiscardAction::LoadSnapshot(id) => Action::ApplyLoadSnapshot(id),
+                        DiscardAction::RestoreProfile => Action::ApplyRestoreProfile,
+                        DiscardAction::LoadFile(path) => Action::ApplyLoadFile(path),
+                    }),
                 }
-                Confirm::DetachSaves => actions.push(Action::ConfirmDetachSaves),
-                Confirm::DiscardProfileChanges { action, .. } => actions.push(match action {
-                    DiscardAction::LoadSnapshot(id) => Action::ApplyLoadSnapshot(id),
-                    DiscardAction::RestoreProfile => Action::ApplyRestoreProfile,
-                    DiscardAction::LoadFile(path) => Action::ApplyLoadFile(path),
-                }),
             }
         }
 
