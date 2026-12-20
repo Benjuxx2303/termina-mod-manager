@@ -63,6 +63,7 @@ pub enum OperationError {
     GameFileHardlinked { path: String },
     GameFilesAlreadyModded { path: String },
     MultiVolumeRar,
+    InvalidSwitchState,
 }
 
 impl OperationError {
@@ -91,6 +92,7 @@ impl OperationError {
             Self::GameFileHardlinked { .. } => "error.game_file_hardlinked",
             Self::GameFilesAlreadyModded { .. } => "error.game_files_already_modded",
             Self::MultiVolumeRar => "error.multi_volume_rar",
+            Self::InvalidSwitchState => "error.invalid_switch_state",
         }
     }
 
@@ -113,7 +115,8 @@ impl OperationError {
             | Self::SameSaveSet
             | Self::DirectLaunchUnsupported
             | Self::NoFreeNameWhileCopying
-            | Self::MultiVolumeRar => Vec::new(),
+            | Self::MultiVolumeRar
+            | Self::InvalidSwitchState => Vec::new(),
             Self::DuplicatePaths { path }
             | Self::DirectoryWhereFileExpected { path }
             | Self::DeploymentMethodMissing { path }
@@ -190,6 +193,9 @@ impl std::fmt::Display for OperationError {
             ),
             Self::MultiVolumeRar => {
                 write!(f, "multi-volume RAR archives are not supported")
+            }
+            Self::InvalidSwitchState => {
+                write!(f, "the saved switch state is corrupted or incomplete")
             }
         }
     }
@@ -693,6 +699,7 @@ mod tests {
                 path: String::new(),
             },
             OperationError::MultiVolumeRar,
+            OperationError::InvalidSwitchState,
         ];
         for operation in operations {
             assert_translated(operation.i18n_key());

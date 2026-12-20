@@ -1,6 +1,10 @@
 //! Dated backups of save sets.
 
+use super::link::{
+    JOURNAL_VERSION, PHASE_SWAP, SwitchJournal, recover_switch, run_switch, write_journal,
+};
 use super::*;
+use crate::fsutil::{recover_dir, replace_dir};
 
 /// Copies the files of save set `id` into a dated folder inside its
 /// `backups/` directory. Returns an empty report when the set has no files.
@@ -20,7 +24,7 @@ pub fn backup(data_root: &Path, instance_id: &str, id: &str) -> Result<BackupRep
     }
 
     let target = unique_set_backup_dir(data_root, instance_id, id);
-    copy_dir_contents(&saves, &target)?;
+    copy_dir_staged(&saves, &target)?;
     report.files = count_files(&target)?;
     report.backup = Some(target);
     tracing::info!(instance = instance_id, save_set = id, "save set backed up");
@@ -48,6 +52,10 @@ pub fn backups(data_root: &Path, instance_id: &str, id: &str) -> Result<Vec<Back
         let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
             continue;
         };
+        // Hidden entries are copies still being built or left over.
+        if name.starts_with('.') {
+            continue;
+        }
         items.push(BackupInfo {
             id: name.to_string(),
             files: count_files(&path)?,
@@ -75,29 +83,40 @@ pub fn restore_backup(
     if crate::steam::is_game_running_in(&instance.game_dir, &definition.exe) {
         return Err(Error::GameRunning);
     }
+    recover_switch(data_root, instance_id)?;
+    let instance = instance::load(data_root, instance_id)?;
 
     let source = set_backup_dir(data_root, instance_id, id, backup_id)?;
     let saves = set_saves(data_root, instance_id, id);
     paths::ensure_dir(&saves)?;
+    recover_dir(&saves)?;
 
     let safety = if dir_is_empty(&saves)? {
         None
     } else {
         let target = unique_set_backup_dir(data_root, instance_id, id);
-        copy_dir_contents(&saves, &target)?;
+        copy_dir_staged(&saves, &target)?;
         Some(target)
     };
 
-    reset_dir_contents(&saves)?;
-    copy_dir_contents(&source, &saves)?;
+    replace_dir(&saves, |staging| copy_dir_contents(&source, staging))?;
 
     if instance.active_save_set.as_deref() == Some(id) {
         let game = game_saves_dir(&instance, &definition)?;
         // A link already points at the set, so writing through it again would
         // copy the files onto themselves.
         convert_legacy_link(&instance_dir(data_root, instance_id), &game)?;
-        reset_dir_contents(&game)?;
-        copy_dir_contents(&saves, &game)?;
+        // The set is already replaced: the journal only replays the game
+        // folder swap, so an interruption never syncs the old game saves back
+        // over the restored backup.
+        let journal = SwitchJournal {
+            version: JOURNAL_VERSION,
+            to: id.to_string(),
+            sync_into: None,
+            phase: PHASE_SWAP,
+        };
+        write_journal(data_root, instance_id, &journal)?;
+        run_switch(data_root, instance_id, &journal)?;
     }
 
     let files = count_files(&saves)?;
@@ -133,7 +152,7 @@ pub(super) fn set_backup_dir(
 ) -> Result<PathBuf> {
     let base = set_backups_dir(data_root, instance_id, id);
     let dir = paths::safe_join(&base, backup_id)?;
-    if !dir.is_dir() {
+    if backup_id.starts_with('.') || !dir.is_dir() {
         return Err(Error::NotFound {
             kind: EntityKind::File,
             id: backup_id.to_string(),
@@ -142,27 +161,28 @@ pub(super) fn set_backup_dir(
     Ok(dir)
 }
 
-/// Removes the contents of `path` but keeps the directory itself, so a legacy
-/// game junction that points at it stays valid until it is converted.
-pub(super) fn reset_dir_contents(path: &Path) -> Result<()> {
-    let entries = match fs::read_dir(path) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(Error::io(path, error)),
-    };
-    for entry in entries {
-        let entry = entry.map_err(|error| Error::io(path, error))?;
-        let child = entry.path();
-        let file_type = entry
-            .file_type()
-            .map_err(|error| Error::io(&child, error))?;
-        if file_type.is_dir() {
-            fs::remove_dir_all(&child).map_err(|error| Error::io(&child, error))?;
-        } else {
-            fs::remove_file(&child).map_err(|error| Error::io(&child, error))?;
-        }
+/// Copies `source` into a new directory `target`, building the copy in a
+/// hidden `.partial-<name>` sibling and renaming it when complete so an
+/// interrupted copy is never listed as a valid backup.
+pub(super) fn copy_dir_staged(source: &Path, target: &Path) -> Result<()> {
+    let parent = target
+        .parent()
+        .ok_or_else(|| Error::InvalidPath(target.to_path_buf()))?;
+    paths::ensure_dir(parent)?;
+    let name = target
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| Error::InvalidPath(target.to_path_buf()))?;
+    let staging = parent.join(format!(".partial-{name}"));
+    reset_dir(&staging)?;
+    let result = (|| -> Result<()> {
+        copy_dir_contents(source, &staging)?;
+        fs::rename(&staging, target).map_err(|error| Error::io(target, error))
+    })();
+    if result.is_err() {
+        let _ = reset_dir(&staging);
     }
-    Ok(())
+    result
 }
 
 pub(super) fn count_files(path: &Path) -> Result<usize> {
@@ -187,7 +207,7 @@ pub(super) fn backup_saves(instance_dir: &Path, source: &Path) -> Result<Option<
         return Ok(None);
     }
     let target = unique_backup_dir(instance_dir);
-    copy_dir_contents(source, &target)?;
+    copy_dir_staged(source, &target)?;
     Ok(Some(target))
 }
 

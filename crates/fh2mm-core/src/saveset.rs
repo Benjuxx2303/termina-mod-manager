@@ -17,7 +17,7 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::clock::{now_for_export, now_for_path, now_rfc3339};
 use crate::error::{EntityKind, Error, OperationError, Result};
-use crate::fsutil::{dir_is_empty, ensure_game_dir, move_file};
+use crate::fsutil::{copy_file_atomic, dir_is_empty, ensure_game_dir, recover_dir, replace_dir};
 use crate::instance::{self, Instance};
 use crate::paths;
 use crate::toml_io;
@@ -241,8 +241,9 @@ pub fn rename(data_root: &Path, instance_id: &str, id: &str, name: &str) -> Resu
 /// Deletes a save set and its files. The active set cannot be deleted.
 pub fn delete(data_root: &Path, instance_id: &str, id: &str) -> Result<()> {
     paths::validate_id(id)?;
-    let instance = instance::load(data_root, instance_id)?;
     load(data_root, instance_id, id)?;
+    recover_switch(data_root, instance_id)?;
+    let instance = instance::load(data_root, instance_id)?;
 
     if instance.active_save_set.as_deref() == Some(id) {
         return Err(Error::ActiveSaveSet(id.to_string()));
@@ -333,6 +334,8 @@ pub fn adopt(data_root: &Path, instance_id: &str, name: &str) -> Result<AdoptRep
     if crate::steam::is_game_running_in(&instance.game_dir, &definition.exe) {
         return Err(Error::GameRunning);
     }
+    recover_switch(data_root, instance_id)?;
+    instance = instance::load(data_root, instance_id)?;
 
     let id = unique_set_id(data_root, instance_id, ORIGINAL_ID);
     let saveset = create(data_root, instance_id, &id, name)?;
@@ -348,15 +351,17 @@ pub fn adopt(data_root: &Path, instance_id: &str, name: &str) -> Result<AdoptRep
     let instance_dir = instance_dir(data_root, instance_id);
     report.backup = convert_legacy_link(&instance_dir, &game)?;
     if game.is_dir() && !dir_is_empty(&game)? {
-        // The saves that were already in the game move into the new set.
+        // The saves that were already in the game are copied into the new set;
+        // the game folder keeps them until the swap below.
         if report.backup.is_none() {
             report.backup = backup_saves(&instance_dir, &game)?;
         }
-        move_contents(&game, &target)?;
+        copy_dir_contents(&game, &target)?;
         report.adopted_existing = true;
     }
 
-    copy_dir_contents(&target, &game)?;
+    recover_dir(&game)?;
+    replace_dir(&game, |staging| copy_dir_contents(&target, staging))?;
 
     instance.active_save_set = Some(id);
     instance::save(data_root, &instance)?;
@@ -379,6 +384,9 @@ pub fn activate(data_root: &Path, instance_id: &str, id: &str) -> Result<Activat
     if crate::steam::is_game_running_in(&instance.game_dir, &definition.exe) {
         return Err(Error::GameRunning);
     }
+    // Finish any switch left half done by an earlier interruption first.
+    recover_switch(data_root, instance_id)?;
+    instance = instance::load(data_root, instance_id)?;
 
     let target = set_saves(data_root, instance_id, id);
     paths::ensure_dir(&target)?;
@@ -389,19 +397,33 @@ pub fn activate(data_root: &Path, instance_id: &str, id: &str) -> Result<Activat
         backup: None,
     };
 
-    switch_copy(
-        data_root,
-        instance_id,
-        &instance,
-        &game,
-        &target,
-        &mut report,
-    )?;
+    let instance_dir = instance_dir(data_root, instance_id);
+    report.backup = convert_legacy_link(&instance_dir, &game)?;
+    let sync_into = if game.is_dir() && !dir_is_empty(&game)? {
+        let Some(active) = instance.active_save_set.clone() else {
+            return Err(Error::SavesNotAdopted);
+        };
+        if report.backup.is_none() {
+            report.backup = backup_saves(&instance_dir, &game)?;
+        }
+        Some(active)
+    } else {
+        None
+    };
 
-    if instance.active_save_set.as_deref() != Some(id) {
-        instance.active_save_set = Some(id.to_string());
-        instance::save(data_root, &instance)?;
-    }
+    let journal = SwitchJournal {
+        version: JOURNAL_VERSION,
+        to: id.to_string(),
+        sync_into: sync_into.clone(),
+        phase: if sync_into.is_some() {
+            PHASE_SYNC
+        } else {
+            PHASE_SWAP
+        },
+    };
+    write_journal(data_root, instance_id, &journal)?;
+    run_switch(data_root, instance_id, &journal)?;
+
     tracing::info!(instance = instance_id, save_set = id, "save set activated");
     Ok(report)
 }
@@ -415,6 +437,8 @@ pub fn detach(data_root: &Path, instance_id: &str) -> Result<DetachReport> {
     if crate::steam::is_game_running_in(&instance.game_dir, &definition.exe) {
         return Err(Error::GameRunning);
     }
+    recover_switch(data_root, instance_id)?;
+    instance = instance::load(data_root, instance_id)?;
 
     let Some(active) = instance.active_save_set.clone() else {
         return Err(Error::SavesNotAdopted);
@@ -438,8 +462,8 @@ pub fn detach(data_root: &Path, instance_id: &str) -> Result<DetachReport> {
     if game.is_dir() && !dir_is_empty(&game)? && report.backup.is_none() {
         report.backup = backup_saves(&instance_dir, &game)?;
     }
-    reset_dir(&game)?;
-    copy_dir_contents(&target, &game)?;
+    recover_dir(&game)?;
+    replace_dir(&game, |staging| copy_dir_contents(&target, staging))?;
 
     instance.active_save_set = None;
     instance::save(data_root, &instance)?;
@@ -481,8 +505,11 @@ pub(crate) fn copy_dir_contents(source: &Path, destination: &Path) -> Result<()>
     Ok(())
 }
 
-/// Moves every entry of `source` into `destination`, overwriting duplicates.
-fn move_contents(source: &Path, destination: &Path) -> Result<()> {
+/// Copies every entry of `source` into `destination`, overwriting files with
+/// the same name and keeping the ones already there. Individual files are
+/// replaced atomically, so an interruption never leaves a truncated file or
+/// an empty folder behind.
+fn merge_dir_contents(source: &Path, destination: &Path) -> Result<()> {
     paths::ensure_dir(destination)?;
 
     let entries = fs::read_dir(source).map_err(|error| Error::io(source, error))?;
@@ -493,10 +520,9 @@ fn move_contents(source: &Path, destination: &Path) -> Result<()> {
         let file_type = entry.file_type().map_err(|error| Error::io(&from, error))?;
 
         if file_type.is_dir() {
-            move_contents(&from, &to)?;
-            fs::remove_dir(&from).map_err(|error| Error::io(&from, error))?;
+            merge_dir_contents(&from, &to)?;
         } else {
-            move_file(&from, &to)?;
+            copy_file_atomic(&from, &to)?;
         }
     }
     Ok(())
@@ -509,8 +535,11 @@ mod link;
 pub use backup::{backup, backups, restore_backup};
 pub use export::{export, export_file_name, import};
 
-use backup::{backup_saves, reset_dir};
-use link::{convert_legacy_link, switch_copy};
+use backup::backup_saves;
+use link::{
+    JOURNAL_VERSION, PHASE_SWAP, PHASE_SYNC, SwitchJournal, convert_legacy_link, recover_switch,
+    run_switch, write_journal,
+};
 
 #[cfg(test)]
 mod tests;

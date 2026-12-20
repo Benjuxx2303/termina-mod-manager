@@ -9,6 +9,7 @@ use tempfile::TempDir;
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 
+use super::backup::{set_backup_dir, set_backups_dir};
 use super::export::export_file_name_at;
 use super::*;
 use crate::error::EntityKind;
@@ -464,5 +465,199 @@ fn restoring_the_active_copy_set_updates_the_game_folder() {
     assert_eq!(
         fs::read(game_saves(&instance).join("file1.rpgsave")).unwrap(),
         b"first"
+    );
+}
+
+fn journal_file(data_root: &Path, instance_id: &str) -> PathBuf {
+    paths::savesets_dir(&paths::instance_dir(data_root, instance_id)).join(".switch.json")
+}
+
+fn write_test_journal(
+    data_root: &Path,
+    instance_id: &str,
+    to: &str,
+    sync_into: Option<&str>,
+    phase: u8,
+) {
+    let journal = SwitchJournal {
+        version: JOURNAL_VERSION,
+        to: to.to_string(),
+        sync_into: sync_into.map(str::to_string),
+        phase,
+    };
+    write_journal(data_root, instance_id, &journal).unwrap();
+}
+
+fn hidden_entries(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with('.'))
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn recovering_a_pending_switch_in_sync_phase_completes_it() {
+    let (_tmp, data_root, instance) = setup();
+    adopt(&data_root, &instance.id, "Original").unwrap();
+    write_save(&game_saves(&instance), "file52.rpgsave", b"played again");
+    create(&data_root, &instance.id, "second", "Second").unwrap();
+    write_save(
+        &set_saves(&data_root, &instance.id, "second"),
+        "file52.rpgsave",
+        b"second save",
+    );
+    write_test_journal(
+        &data_root,
+        &instance.id,
+        "second",
+        Some(ORIGINAL_ID),
+        PHASE_SYNC,
+    );
+
+    recover_switch(&data_root, &instance.id).unwrap();
+
+    assert_eq!(
+        fs::read(set_saves(&data_root, &instance.id, ORIGINAL_ID).join("file52.rpgsave")).unwrap(),
+        b"played again"
+    );
+    assert_eq!(
+        fs::read(game_saves(&instance).join("file52.rpgsave")).unwrap(),
+        b"second save"
+    );
+    assert_eq!(
+        instance::load(&data_root, &instance.id)
+            .unwrap()
+            .active_save_set
+            .as_deref(),
+        Some("second")
+    );
+    assert!(!journal_file(&data_root, &instance.id).exists());
+}
+
+#[test]
+fn recovering_a_pending_switch_in_swap_phase_finishes_without_merging() {
+    let (_tmp, data_root, instance) = setup();
+    adopt(&data_root, &instance.id, "Original").unwrap();
+    write_save(
+        &set_saves(&data_root, &instance.id, ORIGINAL_ID),
+        "file52.rpgsave",
+        b"original",
+    );
+    write_save(&game_saves(&instance), "file52.rpgsave", b"old game");
+    create(&data_root, &instance.id, "second", "Second").unwrap();
+    write_save(
+        &set_saves(&data_root, &instance.id, "second"),
+        "file52.rpgsave",
+        b"second save",
+    );
+    write_test_journal(&data_root, &instance.id, "second", None, PHASE_SWAP);
+    // Simulate dying between the two renames of the game folder swap.
+    let game = game_saves(&instance);
+    let parent = game.parent().unwrap().to_path_buf();
+    fs::rename(&game, parent.join(".save.old-1-0")).unwrap();
+
+    recover_switch(&data_root, &instance.id).unwrap();
+
+    assert_eq!(
+        fs::read(game_saves(&instance).join("file52.rpgsave")).unwrap(),
+        b"second save"
+    );
+    assert_eq!(
+        fs::read(set_saves(&data_root, &instance.id, ORIGINAL_ID).join("file52.rpgsave")).unwrap(),
+        b"original"
+    );
+    assert_eq!(
+        instance::load(&data_root, &instance.id)
+            .unwrap()
+            .active_save_set
+            .as_deref(),
+        Some("second")
+    );
+    assert!(!journal_file(&data_root, &instance.id).exists());
+    assert!(hidden_entries(&parent).is_empty());
+}
+
+#[test]
+fn recovering_after_restoring_the_set_syncs_the_game_folder() {
+    let (_tmp, data_root, instance) = setup();
+    create(&data_root, &instance.id, "run", "Run").unwrap();
+    let saves = set_saves(&data_root, &instance.id, "run");
+    write_save(&saves, "file1.rpgsave", b"first");
+    activate(&data_root, &instance.id, "run").unwrap();
+    write_save(&game_saves(&instance), "file1.rpgsave", b"unsaved progress");
+    let backup_report = backup(&data_root, &instance.id, "run").unwrap();
+    let backup_id = backup_report
+        .backup
+        .unwrap()
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+
+    // Simulate a restore interrupted after replacing the set but before
+    // syncing the game folder.
+    let source = set_backup_dir(&data_root, &instance.id, "run", &backup_id).unwrap();
+    replace_dir(&saves, |staging| copy_dir_contents(&source, staging)).unwrap();
+    write_test_journal(&data_root, &instance.id, "run", None, PHASE_SWAP);
+
+    restore_backup(&data_root, &instance.id, "run", &backup_id).unwrap();
+
+    assert_eq!(fs::read(saves.join("file1.rpgsave")).unwrap(), b"first");
+    assert_eq!(
+        fs::read(game_saves(&instance).join("file1.rpgsave")).unwrap(),
+        b"first"
+    );
+    assert!(!journal_file(&data_root, &instance.id).exists());
+}
+
+#[test]
+fn backups_ignore_hidden_partial_folders() {
+    let (_tmp, data_root, instance) = setup();
+    create(&data_root, &instance.id, "run", "Run").unwrap();
+    let saves = set_saves(&data_root, &instance.id, "run");
+    write_save(&saves, "file1.rpgsave", b"first");
+    backup(&data_root, &instance.id, "run").unwrap();
+
+    let backups_dir = set_backups_dir(&data_root, &instance.id, "run");
+    let partial = backups_dir.join(".partial-saves-29990101_0000");
+    write_save(&partial, "file1.rpgsave", b"partial");
+
+    let list = backups(&data_root, &instance.id, "run").unwrap();
+    assert_eq!(list.len(), 1);
+    assert!(!list[0].id.starts_with('.'));
+    let result = restore_backup(
+        &data_root,
+        &instance.id,
+        "run",
+        ".partial-saves-29990101_0000",
+    );
+    assert!(matches!(result, Err(Error::NotFound { .. })));
+}
+
+#[test]
+fn save_operations_leave_no_hidden_siblings() {
+    let (_tmp, data_root, instance) = setup();
+    write_save(&game_saves(&instance), "file1.rpgsave", b"first");
+    adopt(&data_root, &instance.id, "Original").unwrap();
+    create(&data_root, &instance.id, "second", "Second").unwrap();
+    write_save(
+        &set_saves(&data_root, &instance.id, "second"),
+        "file1.rpgsave",
+        b"second",
+    );
+    activate(&data_root, &instance.id, "second").unwrap();
+    detach(&data_root, &instance.id).unwrap();
+
+    let parent = game_saves(&instance).parent().unwrap().to_path_buf();
+    assert!(hidden_entries(&parent).is_empty());
+    assert!(hidden_entries(&set_dir(&data_root, &instance.id, ORIGINAL_ID)).is_empty());
+    assert!(!journal_file(&data_root, &instance.id).exists());
+    assert_eq!(
+        fs::read(game_saves(&instance).join("file1.rpgsave")).unwrap(),
+        b"second"
     );
 }

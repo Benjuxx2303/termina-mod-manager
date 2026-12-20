@@ -725,6 +725,7 @@ reviewed = true
 "error.archive_extract_rar" = "No se pudo extraer el RAR {path}: {message}"
 "error.archive_encrypted_rar" = "El RAR {path} está protegido con contraseña; no se admiten archivos cifrados."
 "error.multi_volume_rar" = "Los archivos RAR de varios volúmenes no son compatibles."
+"error.invalid_switch_state" = "El estado del cambio de guardados está dañado o incompleto. Revisa la carpeta de respaldos."
 
 "error.invalid_profile_format" = "El archivo {path} no es un perfil .fh2profile."
 "error.unsupported_profile_version" = "La versión {version} del perfil {path} no es compatible."

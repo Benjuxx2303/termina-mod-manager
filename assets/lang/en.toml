@@ -725,6 +725,7 @@ reviewed = true
 "error.archive_extract_rar" = "Could not extract the RAR file {path}: {message}"
 "error.archive_encrypted_rar" = "The RAR file {path} is password-protected; encrypted archives are not supported."
 "error.multi_volume_rar" = "Multi-volume RAR archives are not supported."
+"error.invalid_switch_state" = "The save switch state is corrupted or incomplete. Check the backups folder."
 
 "error.invalid_profile_format" = "The file {path} is not a .fh2profile file."
 "error.unsupported_profile_version" = "The .fh2profile version {version} in {path} is not supported."
