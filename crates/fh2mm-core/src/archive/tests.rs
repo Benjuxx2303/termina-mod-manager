@@ -250,6 +250,42 @@ fn rejects_zip_slip_entries() {
 }
 
 #[test]
+fn rejects_zip_entries_with_win32_unsafe_names() {
+    for (index, entry) in [
+        ".. /escaped.txt",
+        "CON",
+        "www/a:stream",
+        "www/NUL.txt",
+        "www/trailing.",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (tmp, data_root, instance_id) = setup();
+        let archive = tmp.path().join(format!("Win32{index}.zip"));
+        write_zip(&archive, &[(entry, b"gotcha")]);
+
+        let result = import(
+            &data_root,
+            &instance_id,
+            &archive,
+            &ImportOptions::default(),
+        );
+
+        assert!(
+            matches!(result, Err(Error::UnsafeEntry(_))),
+            "{entry} should be rejected, got {result:?}"
+        );
+        let instance = instance::load(&data_root, &instance_id).unwrap();
+        let library_dir = paths::game_library_dir(&data_root, &instance.game);
+        assert!(
+            !paths::mod_dir(&library_dir, &format!("win32{index}")).exists(),
+            "{entry} should not install a mod"
+        );
+    }
+}
+
+#[test]
 fn imports_seven_zip_archive() {
     let (tmp, data_root, instance_id) = setup();
     let archive = tmp.path().join("SevenMod.7z");

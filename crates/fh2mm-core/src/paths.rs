@@ -247,16 +247,35 @@ pub fn write_atomic(path: &Path, contents: &[u8]) -> Result<()> {
 }
 
 /// Joins a relative path to `base`, rejecting anything that could escape it:
-/// `..` components, absolute paths and Windows prefixes (drive letters, UNC).
+/// `..` components, absolute paths, Windows prefixes (drive letters, UNC) and
+/// components Win32 would reinterpret (see [`validate_relative`]).
 pub fn safe_join(base: &Path, relative: &str) -> Result<PathBuf> {
-    if relative.is_empty() || has_windows_prefix(relative) {
+    Ok(base.join(relative_components(relative)?))
+}
+
+/// Checks that `relative` is a safe path to materialize on every platform,
+/// with the same rules as [`safe_join`], without joining it to a base.
+pub fn validate_relative(relative: &str) -> Result<()> {
+    relative_components(relative).map(|_| ())
+}
+
+fn relative_components(relative: &str) -> Result<PathBuf> {
+    // Treat backslashes as separators everywhere so the same archive or
+    // manifest resolves to the same path on Unix and on Windows.
+    let normalized = relative.replace('\\', "/");
+    if normalized.is_empty() || has_windows_prefix(&normalized) {
         return Err(Error::InvalidRelativePath(relative.to_string()));
     }
 
     let mut normal = PathBuf::new();
-    for component in Path::new(relative).components() {
+    for component in Path::new(&normalized).components() {
         match component {
-            Component::Normal(part) => normal.push(part),
+            Component::Normal(part) => {
+                if !is_valid_component(part) {
+                    return Err(Error::InvalidRelativePath(relative.to_string()));
+                }
+                normal.push(part);
+            }
             Component::CurDir => {}
             Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
                 return Err(Error::InvalidRelativePath(relative.to_string()));
@@ -267,7 +286,37 @@ pub fn safe_join(base: &Path, relative: &str) -> Result<PathBuf> {
     if normal.as_os_str().is_empty() {
         return Err(Error::InvalidRelativePath(relative.to_string()));
     }
-    Ok(base.join(normal))
+    Ok(normal)
+}
+
+/// Whether a single path component is safe to create on every platform.
+///
+/// Rejects the names Win32 would reinterpret: empty names, `:`, control
+/// characters, spaces or dots at the end (Win32 trims them, so `.. ` or
+/// `...` would turn into `..`) and reserved device names such as `CON`,
+/// `NUL` or `COM1`, with or without an extension.
+fn is_valid_component(part: &std::ffi::OsStr) -> bool {
+    let Some(text) = part.to_str() else {
+        return false;
+    };
+    if text.is_empty()
+        || text.contains(':')
+        || text.contains('\\')
+        || text.chars().any(|ch| (ch as u32) < 0x20)
+        || text.ends_with([' ', '.'])
+    {
+        return false;
+    }
+    let stem = text
+        .split('.')
+        .next()
+        .unwrap_or(text)
+        .to_ascii_uppercase();
+    const RESERVED: &[&str] = &[
+        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7",
+        "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    ];
+    !RESERVED.contains(&stem.as_str())
 }
 
 /// Windows absolute paths are not valid components on Unix, where a drive
@@ -275,7 +324,7 @@ pub fn safe_join(base: &Path, relative: &str) -> Result<PathBuf> {
 fn has_windows_prefix(relative: &str) -> bool {
     let bytes = relative.as_bytes();
     let drive = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
-    drive || relative.starts_with(r"\\") || relative.starts_with("//")
+    drive || relative.starts_with("\\\\") || relative.starts_with("//")
 }
 
 /// Compares paths with the rules of the platform: case-insensitive and
@@ -548,6 +597,59 @@ mod tests {
                 matches!(result, Err(Error::InvalidRelativePath(_))),
                 "{bad} should be rejected"
             );
+        }
+    }
+
+    #[test]
+    fn safe_join_treats_backslashes_as_separators_on_every_platform() {
+        let joined = safe_join(Path::new("base"), r"www\js\plugins\a.js").unwrap();
+
+        assert_eq!(
+            joined,
+            Path::new("base")
+                .join("www")
+                .join("js")
+                .join("plugins")
+                .join("a.js")
+        );
+    }
+
+    #[test]
+    fn safe_join_rejects_win32_name_semantics() {
+        for bad in [
+            ".. /evil.js",
+            "www/.../evil.js",
+            "www/...",
+            "www/a:stream",
+            "www/CON",
+            "www/NUL.txt",
+            "www/com1.log",
+            "www/trailing.",
+            "www/trailing ",
+            "www/bad\x01name",
+            "www/.. ",
+        ] {
+            let result = safe_join(Path::new("base"), bad);
+
+            assert!(
+                matches!(result, Err(Error::InvalidRelativePath(_))),
+                "{bad} should be rejected"
+            );
+            assert!(validate_relative(bad).is_err(), "{bad} should be rejected");
+        }
+    }
+
+    #[test]
+    fn safe_join_accepts_ordinary_and_unicode_names() {
+        for good in [
+            "www/js/plugins/BetterSaves.js",
+            "www/data/Config.json",
+            "www/img/acentuación ñ.png",
+            "www/console.txt",
+            "www/com10.txt",
+            "www/.hidden",
+        ] {
+            assert!(validate_relative(good).is_ok(), "{good} should be accepted");
         }
     }
 

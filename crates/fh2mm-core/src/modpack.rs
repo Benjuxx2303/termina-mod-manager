@@ -78,7 +78,17 @@ pub fn load(library_dir: &Path, id: &str) -> Result<Mod> {
             id: id.to_string(),
         });
     }
-    toml_io::read(&file)
+    read_mod(&file)
+}
+
+/// Reads `mod.toml` and checks that every recorded path is safe to join to a
+/// game folder on every platform.
+fn read_mod(file: &Path) -> Result<Mod> {
+    let installed: Mod = toml_io::read(file)?;
+    for entry in &installed.files {
+        paths::validate_relative(&entry.path)?;
+    }
+    Ok(installed)
 }
 
 /// Lists the mods of a game library, sorted by id.
@@ -101,7 +111,7 @@ pub fn list(library_dir: &Path) -> Result<Vec<Mod>> {
         }
         let file = paths::mod_toml(&path);
         if file.is_file() {
-            mods.push(toml_io::read(&file)?);
+            mods.push(read_mod(&file)?);
         }
     }
     mods.sort_by(|a, b| a.id.cmp(&b.id));
@@ -381,6 +391,30 @@ name = "Minimal"
         let (_tmp, instance_dir) = setup();
 
         assert!(list(&instance_dir).unwrap().is_empty());
+    }
+
+    #[test]
+    fn rejects_mod_files_with_unsafe_paths() {
+        for bad in ["www/a:stream", "../escape", "www/CON.txt", "www/.. /evil"] {
+            let (_tmp, library_dir) = setup();
+            let mut installed = sample("evil", ModKind::Plugin);
+            installed.files.push(ModFile {
+                path: bad.to_string(),
+                hash: "0".repeat(64),
+            });
+            installed.write(&library_dir).unwrap();
+
+            let result = load(&library_dir, "evil");
+
+            assert!(
+                matches!(result, Err(Error::InvalidRelativePath(_))),
+                "{bad} should be rejected, got {result:?}"
+            );
+            assert!(matches!(
+                list(&library_dir),
+                Err(Error::InvalidRelativePath(_))
+            ));
+        }
     }
 
     fn setup_instance() -> (TempDir, std::path::PathBuf, String) {
