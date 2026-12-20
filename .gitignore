@@ -14,8 +14,8 @@ portable.flag
 
 # Documentación de trabajo privada
 /CLAUDE.md
+/AUDIT.md
 /docs/AUDITORIA.md
-/docs/INSIGHTS.md
 
 # Cobertura de pruebas
 *.profraw
