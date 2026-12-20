@@ -307,14 +307,10 @@ fn is_valid_component(part: &std::ffi::OsStr) -> bool {
     {
         return false;
     }
-    let stem = text
-        .split('.')
-        .next()
-        .unwrap_or(text)
-        .to_ascii_uppercase();
+    let stem = text.split('.').next().unwrap_or(text).to_ascii_uppercase();
     const RESERVED: &[&str] = &[
-        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7",
-        "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+        "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
     ];
     !RESERVED.contains(&stem.as_str())
 }

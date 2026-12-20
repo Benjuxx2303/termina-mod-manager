@@ -911,9 +911,7 @@ impl eframe::App for App {
                     Confirm::RemoveMod { id, .. } => actions.push(Action::RemoveMod(id)),
                     Confirm::DeleteMod { id, .. } => actions.push(Action::DeleteMod(id)),
                     Confirm::DeleteProfile { id, .. } => actions.push(Action::DeleteProfile(id)),
-                    Confirm::DeleteInstance { id, .. } => {
-                        actions.push(Action::DeleteInstance(id))
-                    }
+                    Confirm::DeleteInstance { id, .. } => actions.push(Action::DeleteInstance(id)),
                     Confirm::DeleteSaveSet { id, .. } => {
                         actions.push(Action::ConfirmDeleteSaveSet(id))
                     }

@@ -394,10 +394,11 @@ fn restore_plan_skips_entries_with_missing_backup() {
 
     assert!(!plan.removed.iter().any(|path| path.ends_with("Foo.js")));
     assert!(plan.removed.iter().any(|path| path.ends_with("New.js")));
-    assert!(plan.warnings.iter().any(|warning| matches!(
-        warning,
-        Warning::OriginalBackupMissing { .. }
-    )));
+    assert!(
+        plan.warnings
+            .iter()
+            .any(|warning| matches!(warning, Warning::OriginalBackupMissing { .. }))
+    );
 }
 
 #[test]

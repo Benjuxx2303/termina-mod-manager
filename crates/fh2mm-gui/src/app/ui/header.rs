@@ -216,7 +216,10 @@ impl App {
                         }
                         if direct_launch
                             && ui
-                                .add_enabled(!busy, egui::Button::new(self.t("header.launch_direct")))
+                                .add_enabled(
+                                    !busy,
+                                    egui::Button::new(self.t("header.launch_direct")),
+                                )
                                 .clicked()
                         {
                             ui.close();
