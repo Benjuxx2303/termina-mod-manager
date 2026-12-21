@@ -3,7 +3,7 @@ use fh2mm_core::saveset::SaveSet;
 use crate::app::labels::switch_mode_label;
 use crate::app::savesets::derive_saveset_form;
 use crate::app::theme::{play_color, warn_color};
-use crate::app::widgets::{action_button, status_pill};
+use crate::app::widgets::{action_button, mod_cell, status_pill};
 use crate::app::*;
 
 impl App {
@@ -225,12 +225,59 @@ impl App {
                 });
 
                 ui.separator();
+                self.draw_saveset_usage(ui, &set);
+                ui.separator();
                 self.draw_saveset_backups(ui, actions, busy);
                 ui.separator();
                 self.draw_saveset_profile(ui, actions, busy, &set);
                 ui.separator();
                 self.draw_saveset_maintenance(ui, actions, busy, &set, is_active, active.is_some());
             });
+    }
+
+    fn draw_saveset_usage(&mut self, ui: &mut egui::Ui, set: &SaveSet) {
+        ui.strong(self.t("saveset.usage.heading"));
+        let Some(instance) = self.current.as_ref() else {
+            return;
+        };
+        let Ok(used) = saveset::usage(&self.data_root, &instance.id, &set.id) else {
+            return;
+        };
+        ui.horizontal(|ui| {
+            let text = self.tf(
+                "saveset.usage.instance",
+                &[
+                    ("name", used.instance_name.clone()),
+                    ("id", used.instance_id.clone()),
+                ],
+            );
+            ui.label(text);
+            if used.active_in_game {
+                let tooltip = self.t("saveset.usage.active");
+                status_pill(ui, play_color(), &self.t("saveset.active_badge"), &tooltip);
+            }
+        });
+        if used.profiles.is_empty() {
+            ui.label(
+                RichText::new(self.t("saveset.usage.no_profiles"))
+                    .small()
+                    .weak(),
+            );
+            return;
+        }
+        let names: Vec<String> = used
+            .profiles
+            .iter()
+            .map(|profile| format!("{} ({})", profile.name, profile.id))
+            .collect();
+        ui.label(self.tf("saveset.usage.profiles", &[("profiles", names.join(", "))]));
+        if !used.follow_profile_mode {
+            ui.label(
+                RichText::new(self.t("saveset.usage.keep_mode_hint"))
+                    .small()
+                    .weak(),
+            );
+        }
     }
 
     fn draw_saveset_backups(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>, busy: bool) {
@@ -492,25 +539,206 @@ impl App {
                 ui.label(empty);
                 return;
             }
+
+            let search_hint = self.t("conflicts.search.hint");
+            let search_label = self.t("conflicts.search");
+            let clear_tooltip = self.t("conflicts.search.clear");
+            ui.horizontal(|ui| {
+                ui.label(search_label);
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.conflict_search)
+                        .hint_text(search_hint)
+                        .desired_width(260.0),
+                );
+                if !self.conflict_search.is_empty()
+                    && ui.button("✕").on_hover_text(clear_tooltip).clicked()
+                {
+                    self.conflict_search.clear();
+                }
+            });
+
+            // Conflicts won and lost by each mod, sorted by visible name.
+            let mut stats: Vec<(String, String, usize, usize)> = Vec::new();
+            for conflict in &self.conflicts {
+                let entries = std::iter::once((conflict.winner.as_str(), true))
+                    .chain(conflict.losers.iter().map(|loser| (loser.as_str(), false)));
+                for (id, won) in entries {
+                    let position = match stats.iter().position(|item| item.0 == id) {
+                        Some(position) => position,
+                        None => {
+                            let name = self.mod_display_name(id);
+                            stats.push((id.to_string(), name, 0, 0));
+                            stats.len() - 1
+                        }
+                    };
+                    if won {
+                        stats[position].2 += 1;
+                    } else {
+                        stats[position].3 += 1;
+                    }
+                }
+            }
+            stats.sort_by(|a, b| {
+                a.1.to_lowercase()
+                    .cmp(&b.1.to_lowercase())
+                    .then_with(|| a.0.cmp(&b.0))
+            });
+
+            let by_mod_label = self.t("conflicts.by_mod");
+            let wins_label = self.t("conflicts.mod_tooltip.wins");
+            let losses_label = self.t("conflicts.mod_tooltip.losses");
+            let mut filter_toggle: Option<Option<String>> = None;
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(by_mod_label).small().weak());
+                for (id, name, wins, losses) in &stats {
+                    let selected = self.conflict_filter.as_deref() == Some(id.as_str());
+                    let label = self.tf(
+                        "conflicts.by_mod.item",
+                        &[
+                            ("mod", name.clone()),
+                            ("wins", wins.to_string()),
+                            ("losses", losses.to_string()),
+                        ],
+                    );
+                    let tooltip = format!("{wins_label}: {wins} · {losses_label}: {losses}");
+                    if ui
+                        .selectable_label(selected, label)
+                        .on_hover_text(tooltip)
+                        .clicked()
+                    {
+                        filter_toggle = Some(if selected { None } else { Some(id.clone()) });
+                    }
+                }
+            });
+            if let Some(next) = filter_toggle {
+                self.conflict_filter = next;
+            }
+
+            let query = self.conflict_search.trim().to_lowercase();
+            let active_filter = self.conflict_filter.clone();
+            let rows: Vec<(String, String, String, bool, String)> = self
+                .conflicts
+                .iter()
+                .filter_map(|conflict| {
+                    if let Some(active) = &active_filter
+                        && conflict.winner != *active
+                        && !conflict.losers.contains(active)
+                    {
+                        return None;
+                    }
+                    let winner = self.mod_display_name(&conflict.winner);
+                    let losers_text = conflict
+                        .losers
+                        .iter()
+                        .map(|id| self.mod_display_name(id))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    if !query.is_empty()
+                        && !conflict.path.to_lowercase().contains(&query)
+                        && !winner.to_lowercase().contains(&query)
+                        && !losers_text.to_lowercase().contains(&query)
+                    {
+                        return None;
+                    }
+                    let full = self.tf(
+                        "deploy.conflict",
+                        &[
+                            ("path", conflict.path.clone()),
+                            ("winner", winner.clone()),
+                            ("losers", losers_text.clone()),
+                        ],
+                    );
+                    Some((
+                        conflict.path.clone(),
+                        winner,
+                        losers_text,
+                        conflict.managed,
+                        full,
+                    ))
+                })
+                .collect();
+
+            if rows.is_empty() {
+                ui.label(RichText::new(self.t("conflicts.none_filtered")).weak());
+                return;
+            }
+
+            // Table columns: path takes the remaining width.
+            const WIN_W: f32 = 190.0;
+            const LOSE_W: f32 = 220.0;
+            const MANAGED_W: f32 = 92.0;
+            const GAP: f32 = 6.0;
+            const MARGIN: f32 = 10.0;
+            let fixed = 2.0 * MARGIN + WIN_W + LOSE_W + MANAGED_W + 3.0 * GAP;
+            let path_w = (ui.available_width() - fixed - 12.0).max(160.0);
+
+            let path_header = self.t("conflicts.col.path");
+            let winner_header = self.t("conflicts.col.winner");
+            let losers_header = self.t("conflicts.col.losers");
+            let managed_header = self.t("conflicts.col.managed");
+            let managed_tag = self.t("conflicts.col.managed_tag");
+            let managed_tooltip = self.t("deploy.conflict.managed");
+            let header = |ui: &mut egui::Ui, text: String, width: f32| {
+                mod_cell(ui, width, |ui| {
+                    ui.label(RichText::new(text).small().weak());
+                });
+            };
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                ui.add_space(MARGIN);
+                header(ui, path_header, path_w);
+                ui.add_space(GAP);
+                header(ui, winner_header, WIN_W);
+                ui.add_space(GAP);
+                header(ui, losers_header, LOSE_W);
+                ui.add_space(GAP);
+                header(ui, managed_header, MANAGED_W);
+            });
+            ui.separator();
+
             egui::ScrollArea::vertical()
                 .id_salt("lista-conflictos")
-                .max_height(180.0)
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
-                    for conflict in &self.conflicts {
-                        let text = self.tf(
-                            "deploy.conflict",
-                            &[
-                                ("path", conflict.path.clone()),
-                                ("winner", conflict.winner.clone()),
-                                ("losers", conflict.losers.join(", ")),
-                            ],
-                        );
-                        ui.label(text);
-                        if conflict.managed {
-                            let text = self.t("deploy.conflict.managed");
-                            ui.label(RichText::new(text).small().weak());
-                        }
+                    for (path, winner, losers, managed, full) in &rows {
+                        let frame = egui::Frame::NONE
+                            .fill(ui.visuals().panel_fill)
+                            .inner_margin(egui::Margin::symmetric(10, 4));
+                        frame.show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 0.0;
+                                ui.add_space(MARGIN);
+                                mod_cell(ui, path_w, |ui| {
+                                    ui.add(
+                                        egui::Label::new(RichText::new(path).size(13.5)).truncate(),
+                                    )
+                                    .on_hover_text(full);
+                                });
+                                ui.add_space(GAP);
+                                mod_cell(ui, WIN_W, |ui| {
+                                    ui.add(
+                                        egui::Label::new(RichText::new(winner).size(13.5))
+                                            .truncate(),
+                                    )
+                                    .on_hover_text(full);
+                                });
+                                ui.add_space(GAP);
+                                mod_cell(ui, LOSE_W, |ui| {
+                                    ui.add(
+                                        egui::Label::new(RichText::new(losers).size(13.5).weak())
+                                            .truncate(),
+                                    )
+                                    .on_hover_text(full);
+                                });
+                                ui.add_space(GAP);
+                                mod_cell(ui, MANAGED_W, |ui| {
+                                    if *managed {
+                                        ui.label(RichText::new(managed_tag.clone()).small().weak())
+                                            .on_hover_text(managed_tooltip.clone());
+                                    }
+                                });
+                            });
+                        });
                         ui.separator();
                     }
                 });

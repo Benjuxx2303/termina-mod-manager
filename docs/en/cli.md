@@ -5,6 +5,8 @@ Syntax: `fh2mm [--instance <id>] <command>`.
 ```
 instance add --name <n> [--game-dir <path>] [--id <id>] [--game <game_id>]
 instance list | use <id> | delete <id> [--yes]
+instance edit <id> [--game-dir <path>] [--new-id <id>] [--steam-app-id <n> | --clear-steam-app-id]
+instance order <ids...>
 
 mod import <archive> [--id <id>] [--name <n>] [--prefix <prefix>]
 mod list
@@ -25,7 +27,9 @@ saveset open <id> | detach [--yes] | adopt [--name <n>] | switch-mode <keep|foll
 deploy [--dry-run] | restore [--yes] | repair
 launch [--steam | --exe] | conflicts | status
 lang check <code>
-update --check
+update --check [--channel stable|nightly]
+data export <zip>
+data import <source> [--only defs,mods,instances,savesets] [--yes]
 ```
 
 Use `--instance <id>` to select an instance other than the active one, and
@@ -34,4 +38,15 @@ Windows; on Linux the game must be launched through Steam.
 
 `update --check` queries the public GitHub Releases API and prints whether the
 installed version is up to date or which version is available, with its URL.
-It only checks; it does not download or replace anything.
+`--channel stable` follows releases from `main` and `nightly` follows
+GitHub prereleases from `dev` (`vX.Y.Z-nightly.N`); without the flag it uses
+`update_channel` from `config.toml`. It only checks; it does not download or
+replace anything.
+
+`data export` writes a ZIP with game definitions, the mod library, instances
+with profiles and save sets (without configuration, deployment state, logs,
+downloads or temporary files). `data import` accepts that ZIP, a portable
+folder containing `data/`, or the data folder itself; it backs up the affected
+data under `data/state/backup/import-<stamp>/` (with `report.toml`) before
+overwriting, never touches game folders, and asks for confirmation unless
+`--yes` is passed.

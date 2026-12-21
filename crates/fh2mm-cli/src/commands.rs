@@ -6,7 +6,8 @@ use fh2mm_core::launch::{self, LaunchMethod};
 use fh2mm_core::{logging, migrate};
 
 use crate::cli::{
-    Cli, Command, InstanceCommand, LangCommand, ModCommand, ProfileCommand, SavesetCommand,
+    Cli, Command, DataCommand, InstanceCommand, LangCommand, ModCommand, ProfileCommand,
+    SavesetCommand,
 };
 use crate::error::{CliError, Result};
 use crate::output::{
@@ -15,6 +16,7 @@ use crate::output::{
 };
 
 mod common;
+mod data;
 mod deploy;
 mod instance;
 mod lang;
@@ -24,6 +26,7 @@ mod saveset;
 mod update;
 
 use common::resolve_instance;
+use data::run_data;
 use deploy::{run_conflicts, run_deploy, run_launch, run_repair, run_restore, run_status};
 use instance::run_instance;
 use lang::run_lang;
@@ -114,6 +117,14 @@ pub(crate) fn run(cli: Cli, data_root: &Path) -> Result<()> {
             run_status(data_root, &instance_id)
         }
         Command::Lang { command } => run_lang(data_root, command),
-        Command::Update { check } => run_update(check),
+        Command::Data { command } => run_data(data_root, command),
+        Command::Update { check, channel } => {
+            let channel = match channel.as_deref() {
+                Some("nightly") => Some(fh2mm_core::update::Channel::Nightly),
+                Some(_) => Some(fh2mm_core::update::Channel::Stable),
+                None => None,
+            };
+            run_update(data_root, check, channel)
+        }
     }
 }

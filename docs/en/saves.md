@@ -21,6 +21,10 @@ original game does not bring back old saves. Each set lives in
 - When an installation is adopted, existing saves are copied (after a backup)
   into the "Original" save set and the game folder is replaced atomically.
 
+The detail panel shows who uses a save set: its owning instance, whether it is
+the active set copied into the game folder, and the profiles linked to it
+(with a note when the instance keeps saves between profile switches).
+
 ## Operations
 
 Create, clone, rename, delete (with confirmation), activate, export, import,

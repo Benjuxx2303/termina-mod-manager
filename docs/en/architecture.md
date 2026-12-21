@@ -19,7 +19,7 @@ fh2mm/
 
 Core modules: `paths`, `config`, `game`, `instance`, `modpack`, `profile`,
 `archive`, `deploy`, `adapters`, `saveset`, `snapshot`, `steam`, `launch`,
-`i18n`, `logging`, `migrate`, `clock`, `toml_io` and `error`.
+`i18n`, `logging`, `migrate`, `transfer`, `clock`, `toml_io` and `error`.
 
 ## Principles
 
@@ -70,3 +70,9 @@ Identifiers (`id`) are slugs: lowercase letters, digits and hyphens. In the
 GUI, profiles are created by name only; the id is derived automatically.
 
 The schemas are documented in [File formats](file-formats.md).
+
+Portable data (`transfer`): `data export` writes a ZIP with definitions, mods,
+instances/profiles and save sets (marker `fh2mm-data.toml`, format 1) and
+`data import` accepts that ZIP or a portable folder (`data/` or its parent),
+validates every path, backs up affected data to `state/backup/import-<stamp>/`
+and writes `report.toml` there.

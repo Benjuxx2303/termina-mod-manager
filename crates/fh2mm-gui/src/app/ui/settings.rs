@@ -75,6 +75,28 @@ impl App {
         {
             actions.push(Action::SetCheckUpdates(check_updates));
         }
+        let channel_label = self.t("settings.updates.channel");
+        ui.horizontal(|ui| {
+            ui.label(channel_label);
+            egui::ComboBox::from_id_salt("selector-canal-actualizaciones")
+                .selected_text(self.t(self.update_channel.i18n_key()))
+                .width(180.0)
+                .show_ui(ui, |ui| {
+                    for channel in [Channel::Stable, Channel::Nightly] {
+                        let selected = self.update_channel == channel;
+                        if ui
+                            .selectable_label(selected, self.t(channel.i18n_key()))
+                            .clicked()
+                            && !selected
+                        {
+                            actions.push(Action::SetUpdateChannel(channel));
+                        }
+                    }
+                });
+        });
+        if self.update_channel == Channel::Nightly {
+            ui.label(RichText::new(self.t("settings.updates.nightly_hint")).weak());
+        }
         let checking = self.update_check.is_some();
         let check_label = if checking {
             self.t("settings.updates.checking")
@@ -138,12 +160,40 @@ impl App {
                     .weak(),
                 );
             }
+            let detected = game::detect_engine(&instance.game_dir);
+            let engine = self.t(detected.i18n_key());
+            ui.label(RichText::new(self.tf("instance.engine", &[("engine", engine)])).weak());
             if ui.button(self.t("instance.open_folder")).clicked() {
                 actions.push(Action::OpenGameDir);
             }
         } else {
             ui.label(RichText::new(self.t("header.no_instance")).weak());
         }
+
+        ui.separator();
+        ui.strong(self.t("settings.data"));
+        ui.label(RichText::new(self.t("settings.data.hint")).weak());
+        let data_busy = self.job.is_some();
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(!data_busy, egui::Button::new(self.t("data.export.button")))
+                .clicked()
+            {
+                actions.push(Action::BrowseDataExport);
+            }
+            if ui
+                .add_enabled(!data_busy, egui::Button::new(self.t("data.import.zip")))
+                .clicked()
+            {
+                actions.push(Action::BrowseDataImportZip);
+            }
+            if ui
+                .add_enabled(!data_busy, egui::Button::new(self.t("data.import.folder")))
+                .clicked()
+            {
+                actions.push(Action::BrowseDataImportDir);
+            }
+        });
 
         ui.add_space(4.0);
         ui.strong(self.t("settings.manage_instance"));
@@ -164,6 +214,15 @@ impl App {
             if ui
                 .add_enabled(
                     !busy && self.current.is_some(),
+                    egui::Button::new(self.t("instance.edit.button")),
+                )
+                .clicked()
+            {
+                actions.push(Action::ShowInstanceEdit);
+            }
+            if ui
+                .add_enabled(
+                    !busy && self.current.is_some(),
                     egui::Button::new(self.t("instance.delete")),
                 )
                 .clicked()
@@ -175,6 +234,52 @@ impl App {
                 ));
             }
         });
+
+        if self.instances.len() > 1 {
+            ui.add_space(4.0);
+            ui.label(RichText::new(self.t("instance.order.hint")).weak().small());
+            let items: Vec<(String, String)> = self
+                .instances
+                .iter()
+                .map(|item| {
+                    let text = self.tf(
+                        "common.name_id",
+                        &[("name", item.name.clone()), ("id", item.id.clone())],
+                    );
+                    (item.id.clone(), text)
+                })
+                .collect();
+            let count = items.len();
+            for (index, (id, text)) in items.into_iter().enumerate() {
+                ui.horizontal(|ui| {
+                    if self.instance_id.as_deref() == Some(id.as_str()) {
+                        ui.label(
+                            RichText::new(self.t("profile.active_badge"))
+                                .weak()
+                                .size(12.0),
+                        );
+                    }
+                    ui.label(text);
+                    if ui
+                        .add_enabled(!busy && index > 0, egui::Button::new("↑"))
+                        .on_hover_text(self.t("instance.order.up"))
+                        .clicked()
+                    {
+                        actions.push(Action::MoveInstance {
+                            id: id.clone(),
+                            offset: -1,
+                        });
+                    }
+                    if ui
+                        .add_enabled(!busy && index + 1 < count, egui::Button::new("↓"))
+                        .on_hover_text(self.t("instance.order.down"))
+                        .clicked()
+                    {
+                        actions.push(Action::MoveInstance { id, offset: 1 });
+                    }
+                });
+            }
+        }
 
         ui.separator();
         ui.strong(self.t("profile.title"));

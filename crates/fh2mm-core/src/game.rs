@@ -36,6 +36,10 @@ pub const DEFAULT_MOD_ROOTS: &[&str] = &["js", "data", "img", "audio", "fonts", 
 pub enum Engine {
     RpgmakerMv,
     RpgmakerMz,
+    Rpgmaker2000_2003,
+    RpgmakerXp,
+    RpgmakerVx,
+    RpgmakerVxAce,
     #[default]
     Other,
 }
@@ -46,6 +50,10 @@ impl Engine {
         match self {
             Self::RpgmakerMv => "game.engine.mv",
             Self::RpgmakerMz => "game.engine.mz",
+            Self::Rpgmaker2000_2003 => "game.engine.2000_2003",
+            Self::RpgmakerXp => "game.engine.xp",
+            Self::RpgmakerVx => "game.engine.vx",
+            Self::RpgmakerVxAce => "game.engine.vx_ace",
             Self::Other => "game.engine.other",
         }
     }
@@ -55,7 +63,11 @@ impl Engine {
         match self {
             Self::RpgmakerMv => Some(join_relative(content_root, "js/rpg_core.js")),
             Self::RpgmakerMz => Some(join_relative(content_root, "js/rmmz_core.js")),
-            Self::Other => None,
+            Self::Rpgmaker2000_2003
+            | Self::RpgmakerXp
+            | Self::RpgmakerVx
+            | Self::RpgmakerVxAce
+            | Self::Other => None,
         }
     }
 }
@@ -241,15 +253,75 @@ pub fn load(data_root: &Path, id: &str) -> Result<GameDefinition> {
     })
 }
 
-/// Detects the engine by looking for its core script.
+/// Detects the engine by looking for its core script, scripts folder or RGSS
+/// runtime libraries.
 pub fn detect_engine(game_dir: &Path) -> Engine {
-    if game_dir.join("www/js/rpg_core.js").is_file() {
-        Engine::RpgmakerMv
-    } else if game_dir.join("js/rmmz_core.js").is_file() {
-        Engine::RpgmakerMz
-    } else {
-        Engine::Other
+    if has_file_ci(game_dir, "www/js/rpg_core.js") || has_file_ci(game_dir, "js/rpg_core.js") {
+        return Engine::RpgmakerMv;
     }
+    if has_file_ci(game_dir, "js/rmmz_core.js") {
+        return Engine::RpgmakerMz;
+    }
+    if has_file_ci(game_dir, "data/scripts.rvdata2")
+        || has_root_file(game_dir, |name| {
+            name.starts_with("rgss3") || name.ends_with(".rgss3a")
+        })
+    {
+        return Engine::RpgmakerVxAce;
+    }
+    if has_file_ci(game_dir, "data/scripts.rvdata")
+        || has_root_file(game_dir, |name| {
+            name.starts_with("rgss2") || name.starts_with("rgss200") || name.ends_with(".rgss2a")
+        })
+    {
+        return Engine::RpgmakerVx;
+    }
+    if has_file_ci(game_dir, "data/scripts.rxdata")
+        || has_root_file(game_dir, |name| {
+            name.starts_with("rgss1") || name.ends_with(".rgssad") || name.ends_with(".rgss1a")
+        })
+    {
+        return Engine::RpgmakerXp;
+    }
+    if has_file_ci(game_dir, "RPG_RT.exe") && has_file_ci(game_dir, "RPG_RT.ldb") {
+        return Engine::Rpgmaker2000_2003;
+    }
+    Engine::Other
+}
+
+/// Case-insensitive check of a relative file path, also on Linux exports.
+fn has_file_ci(dir: &Path, relative: &str) -> bool {
+    let mut current = dir.to_path_buf();
+    for part in relative.split('/') {
+        let Ok(entries) = fs::read_dir(&current) else {
+            return false;
+        };
+        let found = entries.filter_map(|entry| entry.ok()).find(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name.eq_ignore_ascii_case(part))
+        });
+        let Some(found) = found else {
+            return false;
+        };
+        current = found.path();
+    }
+    current.is_file()
+}
+
+/// Checks whether a file in `game_dir` (lowercased name) matches `predicate`.
+fn has_root_file(dir: &Path, predicate: impl Fn(&str) -> bool) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    entries.filter_map(|entry| entry.ok()).any(|entry| {
+        entry.file_type().is_ok_and(|kind| kind.is_file())
+            && entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| predicate(&name.to_ascii_lowercase()))
+    })
 }
 
 /// Builds an editable draft definition for the game installed in `game_dir`,
@@ -280,7 +352,7 @@ pub fn draft(game_dir: &Path) -> GameDefinition {
             join_relative(&content_root, "index.html"),
         ],
         Engine::RpgmakerMz => vec!["js/plugins.js".to_string(), "index.html".to_string()],
-        Engine::Other => Vec::new(),
+        _ => Vec::new(),
     };
     let name = game_dir
         .file_name()
@@ -487,6 +559,59 @@ mod tests {
             definition.save_path(&game_dir).unwrap(),
             game_dir.join("save")
         );
+    }
+
+    #[test]
+    fn detects_legacy_rpg_maker_engines() {
+        let tmp = tempfile::tempdir().unwrap();
+
+        let mv_no_www = tmp.path().join("mv");
+        fs::create_dir_all(mv_no_www.join("js")).unwrap();
+        fs::write(mv_no_www.join("js/rpg_core.js"), b"// mv").unwrap();
+        assert_eq!(detect_engine(&mv_no_www), Engine::RpgmakerMv);
+
+        let xp = tmp.path().join("xp");
+        fs::create_dir_all(xp.join("Data")).unwrap();
+        fs::write(xp.join("Data/Scripts.rxdata"), b"x").unwrap();
+        assert_eq!(detect_engine(&xp), Engine::RpgmakerXp);
+
+        let vx = tmp.path().join("vx");
+        fs::create_dir_all(vx.join("Data")).unwrap();
+        fs::write(vx.join("Data/Scripts.rvdata"), b"x").unwrap();
+        assert_eq!(detect_engine(&vx), Engine::RpgmakerVx);
+
+        let vx_ace = tmp.path().join("vxace");
+        fs::create_dir_all(vx_ace.join("Data")).unwrap();
+        fs::write(vx_ace.join("Data/Scripts.rvdata2"), b"x").unwrap();
+        assert_eq!(detect_engine(&vx_ace), Engine::RpgmakerVxAce);
+
+        let vx_ace_dll = tmp.path().join("vxace-dll");
+        fs::create_dir_all(&vx_ace_dll).unwrap();
+        fs::write(vx_ace_dll.join("RGSS301.dll"), b"dll").unwrap();
+        assert_eq!(detect_engine(&vx_ace_dll), Engine::RpgmakerVxAce);
+
+        let rpg_rt = tmp.path().join("rt");
+        fs::create_dir_all(&rpg_rt).unwrap();
+        fs::write(rpg_rt.join("RPG_RT.exe"), b"exe").unwrap();
+        fs::write(rpg_rt.join("RPG_RT.ldb"), b"ldb").unwrap();
+        assert_eq!(detect_engine(&rpg_rt), Engine::Rpgmaker2000_2003);
+
+        let unknown = tmp.path().join("unknown");
+        fs::create_dir_all(&unknown).unwrap();
+        assert_eq!(detect_engine(&unknown), Engine::Other);
+    }
+
+    #[test]
+    fn legacy_engines_expose_translated_keys_and_no_core_file() {
+        for (engine, key) in [
+            (Engine::Rpgmaker2000_2003, "game.engine.2000_2003"),
+            (Engine::RpgmakerXp, "game.engine.xp"),
+            (Engine::RpgmakerVx, "game.engine.vx"),
+            (Engine::RpgmakerVxAce, "game.engine.vx_ace"),
+        ] {
+            assert_eq!(engine.i18n_key(), key);
+            assert_eq!(engine.core_file(""), None);
+        }
     }
 
     #[test]

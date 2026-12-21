@@ -404,6 +404,16 @@ mod extract;
 mod layout;
 
 use extract::{extract_7z, extract_rar, extract_zip};
+
+/// Extracts a ZIP archive validating every entry path (zip-slip and symlinks).
+pub(crate) fn extract_zip_safe(archive_path: &Path, dest: &Path) -> Result<()> {
+    extract_zip(archive_path, dest)
+}
+
+/// Builds a ZIP read error for a bad entry.
+pub(crate) fn zip_entry_error(path: &Path, error: impl std::fmt::Display) -> Error {
+    extract::zip_error(path, crate::error::ArchiveContext::ReadEntry, error)
+}
 use layout::{collect_files, collect_ignored_root, copy_and_hash, detect_root};
 
 #[cfg(test)]

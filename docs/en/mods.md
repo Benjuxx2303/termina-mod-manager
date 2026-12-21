@@ -30,8 +30,9 @@ game, but already deployed files stay in the game until the next deployment.
 ## Conflicts
 
 A conflict exists when two or more enabled mods provide the same path. The
-interface shows which mod wins (the last one in the profile order) and which
-ones lose.
+interface shows a table with path, winner and losers by visible mod name, a
+search box, per-mod counters (click one to filter) and a tag for managed
+shared files. The winner is the last mod in the profile order.
 
 ## Managed files and adapters
 

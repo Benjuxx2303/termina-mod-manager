@@ -311,6 +311,46 @@ pub fn open_folder(data_root: &Path, instance_id: &str, id: &str) -> Result<Path
     Ok(dir)
 }
 
+/// A profile linked to a save set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkedProfile {
+    pub id: String,
+    pub name: String,
+}
+
+/// Who uses a save set: the owning instance, whether it is active in the game
+/// and the profiles linked to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SaveSetUsage {
+    pub instance_id: String,
+    pub instance_name: String,
+    pub active_in_game: bool,
+    pub profiles: Vec<LinkedProfile>,
+    pub follow_profile_mode: bool,
+}
+
+/// Returns who uses the save set `id` of an instance.
+pub fn usage(data_root: &Path, instance_id: &str, id: &str) -> Result<SaveSetUsage> {
+    load(data_root, instance_id, id)?;
+    let instance = instance::load(data_root, instance_id)?;
+    let profiles = crate::profile::list(data_root, instance_id)?
+        .into_iter()
+        .filter(|profile| profile.save_set.as_deref() == Some(id))
+        .map(|profile| LinkedProfile {
+            id: profile.id,
+            name: profile.name,
+        })
+        .collect();
+    Ok(SaveSetUsage {
+        instance_id: instance.id.clone(),
+        instance_name: instance.name.clone(),
+        active_in_game: instance.active_save_set.as_deref() == Some(id),
+        profiles,
+        follow_profile_mode: instance.profile_switch_saves
+            == crate::instance::ProfileSwitchSaves::FollowProfile,
+    })
+}
+
 // ---------------------------------------------------------------------------
 // Adopting, activating and detaching
 // ---------------------------------------------------------------------------
@@ -469,6 +509,43 @@ pub fn detach(data_root: &Path, instance_id: &str) -> Result<DetachReport> {
     instance::save(data_root, &instance)?;
     tracing::info!(instance = instance_id, save_set = active, "saves detached");
     Ok(report)
+}
+
+/// Completes a save-set switch left unfinished by an earlier interruption.
+pub fn recover_pending(data_root: &Path, instance_id: &str) -> Result<()> {
+    recover_switch(data_root, instance_id)
+}
+
+/// `true` when a save-set switch journal is pending for the instance.
+pub fn has_pending_switch(data_root: &Path, instance_id: &str) -> bool {
+    link::has_journal(data_root, instance_id)
+}
+
+/// Copies the active save set into the current game folder, backing up any
+/// saves already there. Used after the game folder of an instance changes.
+pub fn resync_active_to_game(data_root: &Path, instance_id: &str) -> Result<Option<PathBuf>> {
+    let instance = instance::load(data_root, instance_id)?;
+    let Some(active) = instance.active_save_set.clone() else {
+        return Ok(None);
+    };
+    load(data_root, instance_id, &active)?;
+    ensure_game_dir(&instance)?;
+    let definition = crate::game::load(data_root, &instance.game)?;
+    let game = game_saves_dir(&instance, &definition)?;
+    let dir = instance_dir(data_root, instance_id);
+    let mut backup = convert_legacy_link(&dir, &game)?;
+    if game.is_dir() && !dir_is_empty(&game)? && backup.is_none() {
+        backup = backup_saves(&dir, &game)?;
+    }
+    let target = set_saves(data_root, instance_id, &active);
+    recover_dir(&game)?;
+    replace_dir(&game, |staging| copy_dir_contents(&target, staging))?;
+    tracing::info!(
+        instance = instance_id,
+        save_set = active,
+        "game folder synced with active save set"
+    );
+    Ok(backup)
 }
 
 fn unique_set_id(data_root: &Path, instance_id: &str, base: &str) -> String {

@@ -19,7 +19,7 @@ fh2mm/
 
 Módulos del core: `paths`, `config`, `game`, `instance`, `modpack`, `profile`,
 `archive`, `deploy`, `adapters`, `saveset`, `snapshot`, `steam`, `launch`,
-`i18n`, `logging`, `migrate`, `clock`, `toml_io` y `error`.
+`i18n`, `logging`, `migrate`, `transfer`, `clock`, `toml_io` y `error`.
 
 ## Principios
 
@@ -70,3 +70,9 @@ Los identificadores (`id`) son slugs: letras minúsculas, dígitos y guiones. En
 la GUI, los perfiles se crean solo con nombre; el id se deriva automáticamente.
 
 Los esquemas están documentados en [Formatos de archivo](file-formats.md).
+
+Datos portables (`transfer`): `data export` crea un ZIP con definiciones, mods,
+instancias/perfiles y conjuntos de guardados (marcador `fh2mm-data.toml`,
+formato 1) e `data import` acepta ese ZIP o una carpeta portable (`data/` o su
+carpeta padre), valida cada ruta, respalda los datos afectados en
+`state/backup/import-<fecha>/` y escribe allí `report.toml`.

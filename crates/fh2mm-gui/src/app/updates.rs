@@ -10,8 +10,9 @@ impl App {
         self.update_check_manual = manual;
         let (tx, rx) = mpsc::channel();
         self.update_check = Some(rx);
+        let channel = self.update_channel;
         std::thread::spawn(move || {
-            let _ = tx.send(update::check_latest());
+            let _ = tx.send(update::check(channel));
         });
     }
 
@@ -50,6 +51,13 @@ impl App {
                 });
                 self.update_note = Some(message.clone());
                 self.log(Level::Ok, message);
+            }
+            Ok(UpdateCheck::NoRelease { channel }) => {
+                self.update_available = None;
+                let label = self.t(channel.i18n_key());
+                let message = self.tf("update.no_release", &[("channel", label)]);
+                self.update_note = Some(message.clone());
+                self.log(Level::Info, message);
             }
             Err(err) => {
                 let message = self.error_text(&err);

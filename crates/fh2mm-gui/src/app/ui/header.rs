@@ -8,10 +8,12 @@ impl App {
         let busy = self.job.is_some();
         let has_instance = self.current.is_some();
         let has_app_id = self
-            .current_game
+            .current
             .as_ref()
-            .and_then(|definition| definition.steam_app_id)
-            .is_some();
+            .zip(self.current_game.as_ref())
+            .is_some_and(|(instance, definition)| {
+                instance.effective_steam_app_id(definition).is_some()
+            });
         let instance_text = self
             .current
             .as_ref()

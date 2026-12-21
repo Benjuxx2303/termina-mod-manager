@@ -37,6 +37,9 @@ impl Action {
                 | Self::ApplyLoadSnapshot(_)
                 | Self::ApplyRestoreProfile
                 | Self::ApplyLoadFile(_)
+                | Self::ApplyInstanceEdit { .. }
+                | Self::MoveInstance { .. }
+                | Self::RunDataImport { .. }
         )
     }
 }
@@ -87,11 +90,29 @@ impl App {
                     }
                 }
             }
+            Action::SetUpdateChannel(channel) => {
+                if let Err(err) = config::set_update_channel(&self.data_root, channel) {
+                    let message = self.error_text(&err);
+                    self.fail(message);
+                } else {
+                    self.update_channel = channel;
+                    self.update_available = None;
+                    self.update_note = None;
+                    self.update_check = None;
+                    self.start_update_check(false);
+                }
+            }
             Action::OpenReleaseUrl(url) => {
                 if let Err(err) = update::open_release_page(&url) {
                     let message = self.error_text(&err);
                     self.fail(message);
                 }
+            }
+            Action::BrowseDataExport => self.open_data_export_dialog(),
+            Action::BrowseDataImportZip => self.open_data_import_zip_dialog(),
+            Action::BrowseDataImportDir => self.open_data_import_dir_dialog(),
+            Action::RunDataImport { source, categories } => {
+                self.run_data_import(source, categories)
             }
             Action::Start(input) => self.start_job(*input),
             action @ (Action::ToggleMod { .. }
@@ -114,7 +135,14 @@ impl App {
             | Action::CancelInstanceForm
             | Action::ShowInstanceForm
             | Action::BrowseGameDir
-            | Action::OpenGameDir) => self.apply_instance_action(action),
+            | Action::OpenGameDir
+            | Action::ShowInstanceEdit
+            | Action::CancelInstanceEdit
+            | Action::SaveInstanceEdit
+            | Action::BrowseInstanceDir
+            | Action::ApplyInstanceEdit { .. }
+            | Action::MoveInstance { .. }
+            | Action::DetectEditSteam) => self.apply_instance_action(action),
             action @ (Action::SelectProfile(..)
             | Action::CreateProfile
             | Action::ShowProfileRename(..)
@@ -374,6 +402,18 @@ impl App {
                     }
                 }
             }
+            Action::ShowInstanceEdit => self.open_instance_edit(),
+            Action::CancelInstanceEdit => self.show_instance_edit = false,
+            Action::SaveInstanceEdit => self.save_instance_edit(),
+            Action::BrowseInstanceDir => self.open_edit_folder_dialog(),
+            Action::DetectEditSteam => self.detect_edit_steam(),
+            Action::ApplyInstanceEdit {
+                id,
+                new_id,
+                game_dir,
+                steam_app_id,
+            } => self.apply_instance_edit(&id, &new_id, &game_dir, steam_app_id),
+            Action::MoveInstance { id, offset } => self.move_instance(&id, offset),
             _ => {}
         }
     }

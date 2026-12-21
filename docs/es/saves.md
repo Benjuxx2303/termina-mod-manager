@@ -23,6 +23,11 @@ en `instances/<inst>/savesets/<id>/saves/`; la instancia guarda
   respaldo) al conjunto «Original» y la carpeta del juego se sustituye de forma
   atómica.
 
+El panel de detalle muestra quién usa un conjunto de guardados: la instancia
+dueña, si es el conjunto activo copiado en la carpeta del juego y los perfiles
+vinculados a él (con una nota cuando la instancia mantiene los guardados al
+cambiar de perfil).
+
 ## Operaciones
 
 Crear, clonar, renombrar, borrar (con confirmación), activar, exportar,

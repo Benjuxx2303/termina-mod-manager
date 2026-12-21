@@ -4,55 +4,112 @@
 //! latest release tag and compares it with the version compiled into the
 //! binary.
 
+use std::cmp::Ordering;
 use std::fmt;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 
-/// GitHub release endpoint of the project.
-pub const RELEASE_URL: &str =
-    "https://api.github.com/repos/Benjuxx2303/termina-mod-manager/releases/latest";
+/// GitHub releases endpoint of the project (newest first).
+pub const RELEASES_URL: &str =
+    "https://api.github.com/repos/Benjuxx2303/termina-mod-manager/releases?per_page=30";
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Semantic version `MAJOR.MINOR.PATCH`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+/// Release channel to follow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Channel {
+    /// Latest stable release (published from `main`).
+    #[default]
+    Stable,
+    /// Latest prerelease (published from `dev`).
+    Nightly,
+}
+
+impl Channel {
+    /// Catalog key describing the channel.
+    pub fn i18n_key(self) -> &'static str {
+        match self {
+            Self::Stable => "update.channel.stable",
+            Self::Nightly => "update.channel.nightly",
+        }
+    }
+}
+
+/// Semantic version `MAJOR.MINOR.PATCH` with an optional `-nightly.N` suffix.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Version {
     pub major: u64,
     pub minor: u64,
     pub patch: u64,
+    /// Suffix number of a `-nightly.N` prerelease.
+    pub nightly: Option<u64>,
 }
 
 impl Version {
-    /// Parses `X.Y.Z`, accepting an optional leading `v`.
+    /// Parses `X.Y.Z` or `X.Y.Z-nightly.N`, accepting an optional leading `v`.
     pub fn parse(text: &str) -> Option<Self> {
         let trimmed = text.trim();
         let digits = trimmed
             .strip_prefix('v')
             .or_else(|| trimmed.strip_prefix('V'))
             .unwrap_or(trimmed);
-        let mut parts = digits.split('.');
+        let (core, prerelease) = match digits.split_once('-') {
+            Some((core, prerelease)) => (core, Some(prerelease)),
+            None => (digits, None),
+        };
+        let mut parts = core.split('.');
         let major = parse_part(parts.next()?)?;
         let minor = parse_part(parts.next()?)?;
         let patch = parse_part(parts.next()?)?;
         if parts.next().is_some() {
             return None;
         }
+        let nightly = match prerelease {
+            None => None,
+            Some(suffix) => Some(parse_part(suffix.strip_prefix("nightly.")?)?),
+        };
         Some(Self {
             major,
             minor,
             patch,
+            nightly,
         })
+    }
+}
+
+impl Ord for Version {
+    fn cmp(&self, other: &Self) -> Ordering {
+        (self.major, self.minor, self.patch)
+            .cmp(&(other.major, other.minor, other.patch))
+            .then_with(|| match (self.nightly, other.nightly) {
+                (None, None) => Ordering::Equal,
+                // A prerelease comes before the stable version with the same core.
+                (None, Some(_)) => Ordering::Greater,
+                (Some(_), None) => Ordering::Less,
+                (Some(a), Some(b)) => a.cmp(&b),
+            })
+    }
+}
+
+impl PartialOrd for Version {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
     }
 }
 
 impl fmt::Display for Version {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{}.{}.{}", self.major, self.minor, self.patch)
+        write!(formatter, "{}.{}.{}", self.major, self.minor, self.patch)?;
+        if let Some(number) = self.nightly {
+            write!(formatter, "-nightly.{number}")?;
+        }
+        Ok(())
     }
 }
 
@@ -74,26 +131,40 @@ pub enum UpdateCheck {
         latest: Version,
         release_url: String,
     },
+    /// No release matches the requested channel.
+    NoRelease {
+        channel: Channel,
+    },
 }
 
 #[derive(Debug, Deserialize)]
 struct ReleasePayload {
     tag_name: String,
     html_url: String,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    prerelease: bool,
 }
 
-/// Checks the latest published release against the compiled version.
+/// Checks the latest release of the default (stable) channel against the
+/// compiled version.
 pub fn check_latest() -> Result<UpdateCheck> {
-    check_latest_at(RELEASE_URL, env!("CARGO_PKG_VERSION"))
+    check(Channel::Stable)
 }
 
-/// Like [`check_latest`], with an explicit endpoint and current version.
-pub fn check_latest_at(url: &str, current: &str) -> Result<UpdateCheck> {
+/// Checks the latest release of `channel` against the compiled version.
+pub fn check(channel: Channel) -> Result<UpdateCheck> {
+    check_at(RELEASES_URL, env!("CARGO_PKG_VERSION"), channel)
+}
+
+/// Like [`check`], with an explicit endpoint and current version.
+pub fn check_at(url: &str, current: &str, channel: Channel) -> Result<UpdateCheck> {
     let current = Version::parse(current).ok_or_else(|| Error::UpdateResponse {
         message: format!("invalid local version «{current}»"),
     })?;
     let text = fetch(url)?;
-    parse_release(&text, current)
+    parse_releases(&text, current, channel)
 }
 
 fn fetch(url: &str) -> Result<String> {
@@ -122,23 +193,46 @@ fn fetch(url: &str) -> Result<String> {
         })
 }
 
-/// Compares a GitHub release JSON document with `current`.
-pub fn parse_release(text: &str, current: Version) -> Result<UpdateCheck> {
-    let payload: ReleasePayload =
+/// Compares a GitHub releases JSON list with `current` for `channel`.
+pub fn parse_releases(text: &str, current: Version, channel: Channel) -> Result<UpdateCheck> {
+    let payload: Vec<ReleasePayload> =
         serde_json::from_str(text).map_err(|err| Error::UpdateResponse {
             message: err.to_string(),
         })?;
-    let latest = Version::parse(&payload.tag_name).ok_or_else(|| Error::UpdateResponse {
-        message: format!("unsupported release tag «{}»", payload.tag_name),
-    })?;
+    let mut best: Option<(Version, String)> = None;
+    for release in payload {
+        if release.draft {
+            continue;
+        }
+        let matches = match channel {
+            Channel::Stable => !release.prerelease,
+            Channel::Nightly => release.prerelease,
+        };
+        if !matches {
+            continue;
+        }
+        let Some(version) = Version::parse(&release.tag_name) else {
+            continue;
+        };
+        if channel == Channel::Stable && version.nightly.is_some() {
+            continue;
+        }
+        let release_url = release.html_url.trim().to_string();
+        if release_url.is_empty() {
+            continue;
+        }
+        if best
+            .as_ref()
+            .is_none_or(|(best_version, _)| version > *best_version)
+        {
+            best = Some((version, release_url));
+        }
+    }
+    let Some((latest, release_url)) = best else {
+        return Ok(UpdateCheck::NoRelease { channel });
+    };
     if latest <= current {
         return Ok(UpdateCheck::UpToDate { current });
-    }
-    let release_url = payload.html_url.trim().to_string();
-    if release_url.is_empty() {
-        return Err(Error::UpdateResponse {
-            message: "release has no URL".to_string(),
-        });
     }
     Ok(UpdateCheck::Available {
         current,
@@ -164,6 +258,16 @@ mod tests {
             major,
             minor,
             patch,
+            nightly: None,
+        }
+    }
+
+    fn nightly(major: u64, minor: u64, patch: u64, number: u64) -> Version {
+        Version {
+            major,
+            minor,
+            patch,
+            nightly: Some(number),
         }
     }
 
@@ -172,11 +276,26 @@ mod tests {
         assert_eq!(Version::parse("1.2.3"), Some(version(1, 2, 3)));
         assert_eq!(Version::parse("v0.2.0"), Some(version(0, 2, 0)));
         assert_eq!(Version::parse(" V10.0.1 "), Some(version(10, 0, 1)));
+        assert_eq!(
+            Version::parse("v0.3.0-nightly.4"),
+            Some(nightly(0, 3, 0, 4))
+        );
     }
 
     #[test]
     fn rejects_invalid_versions() {
-        for text in ["", "v", "1.2", "1.2.3.4", "1.-2.3", "v1.2.x", "1.2.3-beta"] {
+        for text in [
+            "",
+            "v",
+            "1.2",
+            "1.2.3.4",
+            "1.-2.3",
+            "v1.2.x",
+            "1.2.3-beta",
+            "1.2.3-nightly",
+            "1.2.3-nightly.x",
+            "1.2.3-nightly.1.2",
+        ] {
             assert_eq!(Version::parse(text), None, "{text}");
         }
     }
@@ -189,39 +308,86 @@ mod tests {
     }
 
     #[test]
-    fn newer_tag_reports_available() {
-        let text = r#"{
-            "tag_name": "v0.2.0",
-            "html_url": "https://github.com/Benjuxx2303/termina-mod-manager/releases/tag/v0.2.0"
-        }"#;
+    fn orders_nightly_versions_before_their_stable_release() {
+        assert!(nightly(0, 3, 0, 2) > nightly(0, 3, 0, 1));
+        assert!(nightly(0, 3, 0, 1) > version(0, 2, 9));
+        assert!(version(0, 3, 0) > nightly(0, 3, 0, 99));
+        assert_eq!(
+            nightly(0, 3, 0, 1).to_string(),
+            "0.3.0-nightly.1".to_string()
+        );
+    }
 
-        let result = parse_release(text, version(0, 1, 0)).unwrap();
+    const RELEASES: &str = r#"[
+        {"tag_name":"v0.3.0","html_url":"https://example.test/stable","prerelease":false,"draft":false},
+        {"tag_name":"v0.4.0-nightly.2","html_url":"https://example.test/nightly2","prerelease":true,"draft":false},
+        {"tag_name":"v0.4.0-nightly.3","html_url":"https://example.test/nightly3","prerelease":true,"draft":true},
+        {"tag_name":"v0.4.0-nightly.1","html_url":"https://example.test/nightly1","prerelease":true,"draft":false}
+    ]"#;
+
+    #[test]
+    fn stable_reports_newer_non_prerelease_release() {
+        let result = parse_releases(RELEASES, version(0, 2, 0), Channel::Stable).unwrap();
 
         assert_eq!(
             result,
             UpdateCheck::Available {
-                current: version(0, 1, 0),
-                latest: version(0, 2, 0),
-                release_url:
-                    "https://github.com/Benjuxx2303/termina-mod-manager/releases/tag/v0.2.0"
-                        .to_string(),
+                current: version(0, 2, 0),
+                latest: version(0, 3, 0),
+                release_url: "https://example.test/stable".to_string(),
             }
         );
     }
 
     #[test]
-    fn equal_or_older_tag_is_up_to_date() {
-        let equal = r#"{"tag_name":"v0.1.0","html_url":"https://example.test"}"#;
-        let older = r#"{"tag_name":"v0.0.9","html_url":"https://example.test"}"#;
+    fn nightly_reports_newest_published_prerelease() {
+        let result = parse_releases(RELEASES, version(0, 3, 0), Channel::Nightly).unwrap();
 
         assert_eq!(
-            parse_release(equal, version(0, 1, 0)).unwrap(),
+            result,
+            UpdateCheck::Available {
+                current: version(0, 3, 0),
+                latest: nightly(0, 4, 0, 2),
+                release_url: "https://example.test/nightly2".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn channel_without_matching_release_reports_none() {
+        let only_stable = r#"[{"tag_name":"v0.3.0","html_url":"https://example.test/stable"}]"#;
+
+        assert_eq!(
+            parse_releases(only_stable, version(0, 2, 0), Channel::Nightly).unwrap(),
+            UpdateCheck::NoRelease {
+                channel: Channel::Nightly
+            }
+        );
+
+        let only_nightly = r#"[{"tag_name":"v0.3.0-nightly.1","html_url":"https://example.test/n","prerelease":true}]"#;
+        assert_eq!(
+            parse_releases(only_nightly, version(0, 2, 0), Channel::Stable).unwrap(),
+            UpdateCheck::NoRelease {
+                channel: Channel::Stable
+            }
+        );
+    }
+
+    #[test]
+    fn equal_or_older_release_is_up_to_date() {
+        let equal =
+            r#"[{"tag_name":"v0.1.0","html_url":"https://example.test/r1","prerelease":false}]"#;
+        let older =
+            r#"[{"tag_name":"v0.0.9","html_url":"https://example.test/r2","prerelease":false}]"#;
+
+        assert_eq!(
+            parse_releases(equal, version(0, 1, 0), Channel::Stable).unwrap(),
             UpdateCheck::UpToDate {
                 current: version(0, 1, 0)
             }
         );
         assert_eq!(
-            parse_release(older, version(0, 1, 0)).unwrap(),
+            parse_releases(older, version(0, 1, 0), Channel::Stable).unwrap(),
             UpdateCheck::UpToDate {
                 current: version(0, 1, 0)
             }
@@ -229,29 +395,31 @@ mod tests {
     }
 
     #[test]
-    fn malformed_release_is_a_typed_error() {
-        let broken = "{not json";
-        let bad_tag = r#"{"tag_name":"nightly","html_url":"https://example.test"}"#;
-        let no_url = r#"{"tag_name":"v9.0.0","html_url":"  "}"#;
+    fn malformed_release_list_is_a_typed_error() {
+        assert!(matches!(
+            parse_releases("{not json", version(0, 1, 0), Channel::Stable),
+            Err(Error::UpdateResponse { .. })
+        ));
+    }
 
-        assert!(matches!(
-            parse_release(broken, version(0, 1, 0)),
-            Err(Error::UpdateResponse { .. })
-        ));
-        assert!(matches!(
-            parse_release(bad_tag, version(0, 1, 0)),
-            Err(Error::UpdateResponse { .. })
-        ));
-        assert!(matches!(
-            parse_release(no_url, version(0, 1, 0)),
-            Err(Error::UpdateResponse { .. })
-        ));
+    #[test]
+    fn invalid_releases_are_skipped() {
+        let text = r#"[
+            {"tag_name":"nightly","html_url":"https://example.test/bad"},
+            {"tag_name":"v9.0.0","html_url":"  "}
+        ]"#;
+        assert_eq!(
+            parse_releases(text, version(0, 1, 0), Channel::Stable).unwrap(),
+            UpdateCheck::NoRelease {
+                channel: Channel::Stable
+            }
+        );
     }
 
     #[test]
     fn invalid_local_version_is_a_typed_error() {
         assert!(matches!(
-            check_latest_at("http://127.0.0.1:9/never", "not-a-version"),
+            check_at("http://127.0.0.1:9/never", "not-a-version", Channel::Stable),
             Err(Error::UpdateResponse { .. })
         ));
     }

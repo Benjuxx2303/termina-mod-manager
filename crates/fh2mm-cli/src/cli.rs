@@ -87,10 +87,53 @@ pub(crate) enum Command {
         command: LangCommand,
     },
 
+    #[command(about = cli_help("cli.command.data"))]
+    Data {
+        #[command(subcommand)]
+        command: DataCommand,
+    },
+
     #[command(about = cli_help("cli.command.update"))]
     Update {
         #[arg(long, help = cli_help("cli.arg.update_check"))]
         check: bool,
+        #[arg(
+            long,
+            value_parser = ["stable", "nightly"],
+            help = cli_help("cli.arg.update_channel")
+        )]
+        channel: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum DataCommand {
+    #[command(about = cli_help("cli.command.data.export"))]
+    Export {
+        #[arg(
+            value_name = cli_help("cli.value.file"),
+            help = cli_help("cli.arg.export_zip")
+        )]
+        file: PathBuf,
+    },
+
+    #[command(about = cli_help("cli.command.data.import"))]
+    Import {
+        #[arg(
+            value_name = cli_help("cli.value.path"),
+            help = cli_help("cli.arg.import_source")
+        )]
+        source: PathBuf,
+
+        #[arg(
+            long,
+            value_name = cli_help("cli.value.categories"),
+            help = cli_help("cli.arg.import_only")
+        )]
+        only: Option<String>,
+
+        #[arg(long, help = cli_help("cli.arg.yes"))]
+        yes: bool,
     },
 }
 
@@ -138,6 +181,45 @@ pub(crate) enum InstanceCommand {
     Use {
         #[arg(value_name = cli_help("cli.value.id"), help = cli_help("cli.arg.instance_id"))]
         id: String,
+    },
+
+    #[command(about = cli_help("cli.command.instance.edit"))]
+    Edit {
+        #[arg(value_name = cli_help("cli.value.id"), help = cli_help("cli.arg.instance_id"))]
+        id: String,
+
+        #[arg(
+            long,
+            value_name = cli_help("cli.value.path"),
+            help = cli_help("cli.arg.game_dir")
+        )]
+        game_dir: Option<PathBuf>,
+
+        #[arg(
+            long,
+            value_name = cli_help("cli.value.id"),
+            help = cli_help("cli.arg.new_instance_id")
+        )]
+        new_id: Option<String>,
+
+        #[arg(
+            long,
+            value_name = cli_help("cli.value.app_id"),
+            help = cli_help("cli.arg.steam_app_id")
+        )]
+        steam_app_id: Option<u32>,
+
+        #[arg(long, help = cli_help("cli.arg.clear_steam_app_id"))]
+        clear_steam_app_id: bool,
+    },
+
+    #[command(about = cli_help("cli.command.instance.order"))]
+    Order {
+        #[arg(
+            value_name = cli_help("cli.value.id"),
+            help = cli_help("cli.arg.instance_order")
+        )]
+        ids: Vec<String>,
     },
 
     #[command(about = cli_help("cli.command.instance.delete"))]

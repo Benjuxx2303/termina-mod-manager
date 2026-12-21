@@ -661,3 +661,75 @@ fn save_operations_leave_no_hidden_siblings() {
         b"second"
     );
 }
+
+#[test]
+fn usage_reports_owner_active_state_and_linked_profiles() {
+    let (_tmp, data_root, instance) = setup();
+    create(&data_root, &instance.id, "first", "First").unwrap();
+    create(&data_root, &instance.id, "second", "Second").unwrap();
+    activate(&data_root, &instance.id, "first").unwrap();
+    crate::profile::create(&data_root, &instance.id, "other", "Other").unwrap();
+    crate::profile::set_save_set(&data_root, &instance.id, "other", Some("first")).unwrap();
+
+    let used = usage(&data_root, &instance.id, "first").unwrap();
+
+    assert_eq!(used.instance_id, instance.id);
+    assert_eq!(used.instance_name, instance.name);
+    assert!(used.active_in_game);
+    assert!(!used.follow_profile_mode);
+    assert_eq!(
+        used.profiles,
+        vec![LinkedProfile {
+            id: "other".to_string(),
+            name: "Other".to_string(),
+        }]
+    );
+
+    let unused = usage(&data_root, &instance.id, "second").unwrap();
+    assert!(!unused.active_in_game);
+    assert!(unused.profiles.is_empty());
+
+    let mut updated = instance::load(&data_root, &instance.id).unwrap();
+    updated.profile_switch_saves = ProfileSwitchSaves::FollowProfile;
+    instance::save(&data_root, &updated).unwrap();
+    assert!(
+        usage(&data_root, &instance.id, "first")
+            .unwrap()
+            .follow_profile_mode
+    );
+}
+
+#[test]
+fn resync_active_to_game_after_moving_the_game_folder() {
+    let (tmp, data_root, instance) = setup();
+    write_save(&game_saves(&instance), "old.rpgsave", b"original");
+    adopt(&data_root, &instance.id, "Original").unwrap();
+
+    let new_game = tmp.path().join("moved-game");
+    let new_saves = new_game.join("www/save");
+    fs::create_dir_all(&new_saves).unwrap();
+    write_save(&new_saves, "stale.rpgsave", b"stale");
+
+    let updated = instance::set_game_dir(&data_root, &instance.id, &new_game).unwrap();
+
+    assert_eq!(updated.game_dir, new_game);
+    assert_eq!(
+        fs::read(new_saves.join("old.rpgsave")).unwrap(),
+        b"original"
+    );
+    assert!(!new_saves.join("stale.rpgsave").exists());
+    let backups = paths::backup_dir(&paths::instance_dir(&data_root, &instance.id));
+    let backed_up = fs::read_dir(&backups)
+        .unwrap()
+        .filter_map(|entry| entry.ok())
+        .any(|entry| entry.path().join("stale.rpgsave").is_file());
+    assert!(
+        backed_up,
+        "stale saves in the new folder are backed up first"
+    );
+    assert_eq!(
+        fs::read(game_saves(&instance).join("old.rpgsave")).unwrap(),
+        b"original",
+        "the old game folder is not touched"
+    );
+}

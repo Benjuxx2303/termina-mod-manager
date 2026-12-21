@@ -5,6 +5,8 @@ Sintaxis: `fh2mm [--instance <id>] <command>`.
 ```
 instance add --name <n> [--game-dir <path>] [--id <id>] [--game <game_id>]
 instance list | use <id> | delete <id> [--yes]
+instance edit <id> [--game-dir <ruta>] [--new-id <id>] [--steam-app-id <n> | --clear-steam-app-id]
+instance order <ids...>
 
 mod import <archive> [--id <id>] [--name <n>] [--prefix <prefix>]
 mod list
@@ -25,7 +27,9 @@ saveset open <id> | detach [--yes] | adopt [--name <n>] | switch-mode <keep|foll
 deploy [--dry-run] | restore [--yes] | repair
 launch [--steam | --exe] | conflicts | status
 lang check <code>
-update --check
+update --check [--channel stable|nightly]
+data export <zip>
+data import <origen> [--only defs,mods,instances,savesets] [--yes]
 ```
 
 Usa `--instance <id>` para seleccionar una instancia distinta de la activa, y
@@ -33,5 +37,15 @@ Usa `--instance <id>` para seleccionar una instancia distinta de la activa, y
 Windows; en Linux el juego debe lanzarse a través de Steam.
 
 `update --check` consulta la API pública de GitHub Releases e indica si la
-versión instalada está al día o qué versión hay disponible, con su URL. Solo
-comprueba; no descarga ni reemplaza nada.
+versión instalada está al día o qué versión hay disponible, con su URL.
+`--channel stable` sigue las versiones de `main` y `--channel nightly` los
+prelanzamientos de `dev` (`vX.Y.Z-nightly.N`); sin el flag usa `update_channel`
+de `config.toml`. Solo comprueba; no descarga ni reemplaza nada.
+
+`data export` crea un ZIP con las definiciones de juego, la biblioteca de mods,
+las instancias con sus perfiles y los conjuntos de guardados (sin
+configuración, estado de despliegue, logs, descargas ni temporales).
+`data import` acepta ese ZIP, una carpeta portable con `data/` o la propia
+carpeta de datos; respalda los datos afectados en
+`data/state/backup/import-<fecha>/` (con `report.toml`) antes de sobrescribir,
+nunca toca carpetas de juego y pide confirmación salvo con `--yes`.

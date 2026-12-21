@@ -15,6 +15,8 @@ deploy_before_launch = true
 show_console = false
 confirm_save_set_switch = true     # pedir confirmación al enlazar un conjunto de guardados a un perfil
 check_updates = true               # ausente = comprobar al iniciar la GUI
+update_channel = "stable"          # stable (main) | nightly (prelanzamientos de dev); ausente = stable
+instance_order = ["steam"]         # orden opcional del selector; ausente = alfabético
 ```
 
 ## Definición de juego (`<id>.toml`)
@@ -22,7 +24,7 @@ check_updates = true               # ausente = comprobar al iniciar la GUI
 ```toml
 id = "fh2-termina"
 name = "Fear & Hunger 2: Termina"
-engine = "rpgmaker-mv"             # rpgmaker-mv | rpgmaker-mz | other
+engine = "rpgmaker-mv"             # rpgmaker-mv | rpgmaker-mz | rpgmaker-2000-2003 | rpgmaker-xp | rpgmaker-vx | rpgmaker-vx-ace | other
 content_root = "www"               # "" en juegos MZ
 exe = "Game.exe"
 steam_app_id = 2171440             # opcional
@@ -43,6 +45,7 @@ id = "steam"
 name = "Termina (Steam)"
 game_dir = "D:/SteamLibrary/steamapps/common/Fear & Hunger 2 Termina"
 game = "fh2-termina"
+steam_app_id = 2171440             # opcional; AppID propio que reemplaza al de la definición
 deploy_method = "auto"             # auto | hardlink | copy
 active_profile = "default"
 active_save_set = "original"       # ausente = los guardados no se gestionan

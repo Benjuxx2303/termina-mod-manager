@@ -15,6 +15,8 @@ deploy_before_launch = true
 show_console = false
 confirm_save_set_switch = true     # ask before linking a save set to a profile
 check_updates = true               # absent = check on GUI startup
+update_channel = "stable"          # stable (main) | nightly (dev prereleases); absent = stable
+instance_order = ["steam"]         # optional selector order; absent = alphabetical
 ```
 
 ## Game definition (`<id>.toml`)
@@ -22,7 +24,7 @@ check_updates = true               # absent = check on GUI startup
 ```toml
 id = "fh2-termina"
 name = "Fear & Hunger 2: Termina"
-engine = "rpgmaker-mv"             # rpgmaker-mv | rpgmaker-mz | other
+engine = "rpgmaker-mv"             # rpgmaker-mv | rpgmaker-mz | rpgmaker-2000-2003 | rpgmaker-xp | rpgmaker-vx | rpgmaker-vx-ace | other
 content_root = "www"               # "" in MZ games
 exe = "Game.exe"
 steam_app_id = 2171440             # optional
@@ -43,6 +45,7 @@ id = "steam"
 name = "Termina (Steam)"
 game_dir = "D:/SteamLibrary/steamapps/common/Fear & Hunger 2 Termina"
 game = "fh2-termina"
+steam_app_id = 2171440             # optional per-instance override of the definition's AppID
 deploy_method = "auto"             # auto | hardlink | copy
 active_profile = "default"
 active_save_set = "original"       # absent = saves are not managed

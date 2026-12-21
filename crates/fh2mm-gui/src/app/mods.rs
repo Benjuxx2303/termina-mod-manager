@@ -4,6 +4,15 @@ use super::*;
 // Mod operations triggered from the interface.
 
 impl App {
+    /// Visible name of a mod in the library, falling back to its id.
+    pub(in crate::app) fn mod_display_name(&self, id: &str) -> String {
+        self.rows
+            .iter()
+            .find(|row| row.id == id)
+            .map(|row| row.name.clone())
+            .unwrap_or_else(|| id.to_string())
+    }
+
     pub(in crate::app) fn export_mod(&mut self, id: &str, path: PathBuf) {
         let Some(instance_id) = self.instance_id.clone() else {
             return;

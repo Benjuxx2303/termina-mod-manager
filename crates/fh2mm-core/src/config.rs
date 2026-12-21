@@ -52,6 +52,14 @@ pub struct Config {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check_updates: Option<bool>,
 
+    /// Release channel followed by update checks. `None` means stable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_channel: Option<crate::update::Channel>,
+
+    /// Preferred order of instances in selectors.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub instance_order: Vec<String>,
+
     /// Schema of this file; 1 (absent) is the v1 format.
     #[serde(default = "legacy_schema")]
     pub schema: u32,
@@ -68,6 +76,8 @@ impl Default for Config {
             show_console: None,
             confirm_save_set_switch: true,
             check_updates: None,
+            update_channel: None,
+            instance_order: Vec::new(),
             schema: SCHEMA,
         }
     }
@@ -145,6 +155,37 @@ pub fn set_confirm_save_set_switch(data_root: &Path, enabled: bool) -> Result<()
 pub fn set_check_updates(data_root: &Path, enabled: bool) -> Result<()> {
     let mut config = load(data_root)?;
     config.check_updates = Some(enabled);
+    save(data_root, &config)
+}
+
+/// Stores the preferred order of instances. Unknown ids are dropped and
+/// missing instances are appended, sorted by id.
+pub fn set_instance_order(data_root: &Path, ids: &[String]) -> Result<Vec<String>> {
+    let existing: Vec<String> = crate::instance::list(data_root)?
+        .into_iter()
+        .map(|instance| instance.id)
+        .collect();
+    let mut order: Vec<String> = Vec::new();
+    for id in ids {
+        if existing.contains(id) && !order.contains(id) {
+            order.push(id.clone());
+        }
+    }
+    for id in existing {
+        if !order.contains(&id) {
+            order.push(id);
+        }
+    }
+    let mut config = load(data_root)?;
+    config.instance_order = order.clone();
+    save(data_root, &config)?;
+    Ok(order)
+}
+
+/// Stores the release channel followed by update checks.
+pub fn set_update_channel(data_root: &Path, channel: crate::update::Channel) -> Result<()> {
+    let mut config = load(data_root)?;
+    config.update_channel = Some(channel);
     save(data_root, &config)
 }
 
@@ -261,6 +302,27 @@ mod tests {
     }
 
     #[test]
+    fn update_channel_is_unset_by_default_and_round_trips() {
+        use crate::update::Channel;
+
+        let tmp = tempdir().unwrap();
+
+        assert_eq!(load(tmp.path()).unwrap().update_channel, None);
+
+        set_update_channel(tmp.path(), Channel::Nightly).unwrap();
+        assert_eq!(
+            load(tmp.path()).unwrap().update_channel,
+            Some(Channel::Nightly)
+        );
+
+        set_update_channel(tmp.path(), Channel::Stable).unwrap();
+        assert_eq!(
+            load(tmp.path()).unwrap().update_channel,
+            Some(Channel::Stable)
+        );
+    }
+
+    #[test]
     fn rejects_invalid_instance_id() {
         let tmp = tempdir().unwrap();
 
@@ -277,6 +339,33 @@ mod tests {
         save(tmp.path(), &config).unwrap();
 
         assert_eq!(load(tmp.path()).unwrap(), config);
+    }
+
+    #[test]
+    fn instance_order_filters_unknown_and_appends_missing() {
+        use crate::instance;
+
+        let tmp = tempdir().unwrap();
+        let data_root = tmp.path().join("data");
+        fs::create_dir_all(&data_root).unwrap();
+        for id in ["alpha", "beta", "gamma"] {
+            let dir = tmp.path().join(id);
+            fs::create_dir_all(&dir).unwrap();
+            instance::create_with_id(&data_root, Some(id), id, &dir).unwrap();
+        }
+
+        let order = set_instance_order(
+            &data_root,
+            &[
+                "gamma".to_string(),
+                "ghost".to_string(),
+                "gamma".to_string(),
+            ],
+        )
+        .unwrap();
+
+        assert_eq!(order, ["gamma", "alpha", "beta"]);
+        assert_eq!(load(&data_root).unwrap().instance_order, order);
     }
 
     #[test]

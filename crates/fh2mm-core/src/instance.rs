@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::{EntityKind, Error, Result};
+use crate::error::{EntityKind, Error, OperationError, Result};
 use crate::paths;
 use crate::profile;
 use crate::toml_io;
@@ -58,6 +58,9 @@ pub struct Instance {
     pub deploy_method: DeployMethod,
     #[serde(default = "default_profile_id")]
     pub active_profile: String,
+    /// Optional per-instance Steam AppID overriding the game definition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steam_app_id: Option<u32>,
     /// Save set currently linked to the game folder. `None` means the manager
     /// does not manage the game saves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -86,6 +89,12 @@ impl Instance {
     /// Writes `instance.toml` inside the given instance directory.
     pub fn write(&self, instance_dir: &Path) -> Result<()> {
         toml_io::write(&paths::instance_toml(instance_dir), self)
+    }
+
+    /// Steam AppID used to launch the game: the instance override when set,
+    /// otherwise the one from the game definition.
+    pub fn effective_steam_app_id(&self, game: &crate::game::GameDefinition) -> Option<u32> {
+        self.steam_app_id.or(game.steam_app_id)
     }
 }
 
@@ -223,6 +232,7 @@ pub fn create_with_id_named_for_game(
         name: name.to_string(),
         game_dir,
         game: game_id.to_string(),
+        steam_app_id: None,
         deploy_method: DeployMethod::default(),
         active_profile: DEFAULT_PROFILE_ID.to_string(),
         active_save_set: None,
@@ -342,6 +352,121 @@ pub fn open_game_folder(data_root: &Path, id: &str) -> Result<PathBuf> {
     })?;
     tracing::info!(instance = id, path = %dir.display(), "game folder opened");
     Ok(dir)
+}
+
+/// Orders instances following `order` (unknown ids go last, sorted by id).
+pub fn sort_by_order(instances: &mut [Instance], order: &[String]) {
+    let rank = |id: &str| {
+        order
+            .iter()
+            .position(|item| item == id)
+            .unwrap_or(usize::MAX)
+    };
+    instances.sort_by(|a, b| rank(&a.id).cmp(&rank(&b.id)).then_with(|| a.id.cmp(&b.id)));
+}
+
+/// Changes the game folder of an instance.
+///
+/// Refuses to change it while a deployment is active or pending, or when the
+/// game is running. If the instance has an active save set, the set is copied
+/// into the new game folder after backing up any saves already there.
+pub fn set_game_dir(data_root: &Path, id: &str, new_dir: &Path) -> Result<Instance> {
+    let mut instance = load(data_root, id)?;
+    let game = crate::game::load(data_root, &instance.game)?;
+    if !new_dir.is_dir() {
+        return Err(Error::InvalidGameDir(new_dir.to_path_buf()));
+    }
+    let new_dir = std::path::absolute(new_dir).map_err(|source| Error::io(new_dir, source))?;
+    if paths::paths_equal(&instance.game_dir, &new_dir) {
+        return Ok(instance);
+    }
+    if let Some(existing) = list(data_root)?
+        .into_iter()
+        .find(|other| other.id != id && paths::paths_equal(&other.game_dir, &new_dir))
+    {
+        return Err(Error::DuplicateGameDir {
+            existing: existing.id,
+        });
+    }
+
+    let instance_dir = paths::instance_dir(data_root, id);
+    if paths::pending_file(&instance_dir).exists() {
+        return Err(Error::PendingDeployment);
+    }
+    if paths::deployed_file(&instance_dir).exists() {
+        return Err(Error::InvalidOperation(OperationError::InstanceDeployed));
+    }
+    if crate::steam::is_game_running_in(&instance.game_dir, &game.exe)
+        || crate::steam::is_game_running_in(&new_dir, &game.exe)
+    {
+        return Err(Error::GameRunning);
+    }
+    crate::saveset::recover_pending(data_root, id)?;
+
+    let old_dir = instance.game_dir.clone();
+    instance.game_dir = new_dir.clone();
+    save(data_root, &instance)?;
+    if let Err(err) = crate::saveset::resync_active_to_game(data_root, id) {
+        instance.game_dir = old_dir;
+        let _ = save(data_root, &instance);
+        return Err(err);
+    }
+    tracing::info!(instance = id, path = %new_dir.display(), "game folder changed");
+    Ok(instance)
+}
+
+/// Changes the id of an instance: renames its data directory and updates
+/// `instance.toml`, the active instance and the instance order in
+/// `config.toml`.
+pub fn rename_id(data_root: &Path, old_id: &str, new_id: &str) -> Result<Instance> {
+    paths::validate_id(old_id)?;
+    let new_id = paths::validate_id(new_id)?.to_string();
+    let mut instance = load(data_root, old_id)?;
+    if new_id == old_id {
+        return Ok(instance);
+    }
+    if crate::saveset::has_pending_switch(data_root, old_id) {
+        return Err(Error::InvalidOperation(OperationError::SwitchInProgress));
+    }
+    let old_dir = paths::instance_dir(data_root, old_id);
+    let new_dir = paths::instance_dir(data_root, &new_id);
+    if new_dir.exists() {
+        return Err(Error::AlreadyExists {
+            kind: KIND,
+            id: new_id,
+        });
+    }
+    fs::rename(&old_dir, &new_dir).map_err(|source| Error::io(&old_dir, source))?;
+    instance.id = new_id.clone();
+    if let Err(err) = instance.write(&new_dir) {
+        let _ = fs::rename(&new_dir, &old_dir);
+        return Err(err);
+    }
+
+    if let Ok(mut config) = crate::config::load(data_root) {
+        let mut changed = false;
+        if config.active_instance.as_deref() == Some(old_id) {
+            config.active_instance = Some(new_id.clone());
+            changed = true;
+        }
+        if let Some(position) = config.instance_order.iter().position(|id| id == old_id) {
+            config.instance_order[position] = new_id.clone();
+            changed = true;
+        }
+        if changed && let Err(err) = crate::config::save(data_root, &config) {
+            tracing::warn!(%err, "could not update config after renaming instance");
+        }
+    }
+    tracing::info!(old = old_id, new = new_id, "instance renamed");
+    Ok(instance)
+}
+
+/// Sets or clears the Steam AppID override of an instance.
+pub fn set_steam_app_id(data_root: &Path, id: &str, steam_app_id: Option<u32>) -> Result<Instance> {
+    let mut instance = load(data_root, id)?;
+    instance.steam_app_id = steam_app_id;
+    save(data_root, &instance)?;
+    Ok(instance)
 }
 
 /// Deletes an instance and everything inside its data directory: profiles,
@@ -584,6 +709,118 @@ active_profile = "default"
 
         let invalid = open_game_folder(&data_root, "../escape").unwrap_err();
         assert!(matches!(invalid, Error::InvalidId(_)));
+    }
+
+    #[test]
+    fn rename_id_renames_directory_and_updates_config() {
+        let (tmp, data_root, game_dir) = setup();
+        let instance = create(&data_root, "Termina", &game_dir).unwrap();
+        crate::config::set_active_instance(&data_root, &instance.id).unwrap();
+        crate::config::set_instance_order(&data_root, std::slice::from_ref(&instance.id)).unwrap();
+        let old_dir = paths::instance_dir(&data_root, &instance.id);
+
+        let renamed = rename_id(&data_root, &instance.id, "termina-copy").unwrap();
+
+        assert_eq!(renamed.id, "termina-copy");
+        assert!(!old_dir.exists());
+        assert!(paths::instance_dir(&data_root, "termina-copy").is_dir());
+        assert_eq!(load(&data_root, "termina-copy").unwrap().id, "termina-copy");
+        let config = crate::config::load(&data_root).unwrap();
+        assert_eq!(config.active_instance.as_deref(), Some("termina-copy"));
+        assert_eq!(config.instance_order, vec!["termina-copy".to_string()]);
+
+        assert!(rename_id(&data_root, "termina-copy", "termina-copy").is_ok());
+        let other_game = tmp.path().join("other");
+        fs::create_dir_all(&other_game).unwrap();
+        create(&data_root, "Other", &other_game).unwrap();
+        assert!(matches!(
+            rename_id(&data_root, "termina-copy", "other"),
+            Err(Error::AlreadyExists { .. })
+        ));
+    }
+
+    #[test]
+    fn set_game_dir_validates_and_refuses_active_deployments() {
+        let (tmp, data_root, game_dir) = setup();
+        let first = create(&data_root, "First", &game_dir).unwrap();
+        let other_dir = tmp.path().join("Other Game");
+        fs::create_dir_all(&other_dir).unwrap();
+        create(&data_root, "Other", &other_dir).unwrap();
+
+        assert!(matches!(
+            set_game_dir(&data_root, &first.id, &tmp.path().join("missing")),
+            Err(Error::InvalidGameDir(_))
+        ));
+        assert!(matches!(
+            set_game_dir(&data_root, &first.id, &other_dir),
+            Err(Error::DuplicateGameDir { .. })
+        ));
+
+        let deployed = paths::deployed_file(&paths::instance_dir(&data_root, &first.id));
+        fs::write(&deployed, b"{}").unwrap();
+        let new_dir = tmp.path().join("New Game");
+        fs::create_dir_all(&new_dir).unwrap();
+        assert!(matches!(
+            set_game_dir(&data_root, &first.id, &new_dir),
+            Err(Error::InvalidOperation(OperationError::InstanceDeployed))
+        ));
+        fs::remove_file(&deployed).unwrap();
+
+        let updated = set_game_dir(&data_root, &first.id, &new_dir).unwrap();
+
+        assert_eq!(updated.game_dir, new_dir);
+        assert_eq!(load(&data_root, &first.id).unwrap().game_dir, new_dir);
+        assert!(game_dir.is_dir(), "the old game folder is not touched");
+    }
+
+    #[test]
+    fn sorts_instances_by_configured_order() {
+        let (_tmp, data_root, game_dir) = setup();
+        let zulu = create_with_id(&data_root, Some("zulu"), "Zulu", &game_dir).unwrap();
+        let alpha = create_with_id_second(&data_root, "alpha");
+        let _ = zulu;
+        let mut instances = vec![alpha, zulu];
+        let order = vec!["zulu".to_string(), "missing".to_string()];
+
+        sort_by_order(&mut instances, &order);
+
+        let ids: Vec<&str> = instances.iter().map(|item| item.id.as_str()).collect();
+        assert_eq!(ids, ["zulu", "alpha"]);
+    }
+
+    fn create_with_id_second(data_root: &Path, id: &str) -> Instance {
+        Instance {
+            id: id.to_string(),
+            name: id.to_string(),
+            game_dir: data_root.join("unused"),
+            game: crate::game::FH2_TERMINA_ID.to_string(),
+            steam_app_id: None,
+            deploy_method: DeployMethod::Auto,
+            active_profile: DEFAULT_PROFILE_ID.to_string(),
+            active_save_set: None,
+            profile_switch_saves: ProfileSwitchSaves::Keep,
+            schema: SCHEMA,
+        }
+    }
+
+    #[test]
+    fn effective_steam_app_id_prefers_instance_override() {
+        let (tmp, data_root, game_dir) = setup();
+        let _ = tmp;
+        let mut definition = crate::game::draft(&game_dir);
+        definition.id = "test-game".to_string();
+        definition.steam_app_id = Some(100);
+        definition.write(&data_root).unwrap();
+        let instance =
+            create_for_game(&data_root, "Test", &game_dir, "test-game", "Default").unwrap();
+
+        assert_eq!(instance.effective_steam_app_id(&definition), Some(100));
+
+        let updated = set_steam_app_id(&data_root, &instance.id, Some(200)).unwrap();
+        assert_eq!(updated.effective_steam_app_id(&definition), Some(200));
+
+        let cleared = set_steam_app_id(&data_root, &instance.id, None).unwrap();
+        assert_eq!(cleared.effective_steam_app_id(&definition), Some(100));
     }
 
     #[test]

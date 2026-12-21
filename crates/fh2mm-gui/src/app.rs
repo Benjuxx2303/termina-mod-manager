@@ -17,10 +17,12 @@ use fh2mm_core::modpack::{self, ModKind};
 use fh2mm_core::profile::{self, Profile};
 use fh2mm_core::saveset::{self, BackupInfo, SaveSet};
 use fh2mm_core::snapshot::{self, SnapshotInfo};
-use fh2mm_core::update::{self, UpdateCheck};
+use fh2mm_core::transfer::{self, DataCategories, DataSummary};
+use fh2mm_core::update::{self, Channel, UpdateCheck};
 use fh2mm_core::{Error, config, migrate, paths, steam};
 
 mod actions;
+mod data;
 mod dialogs;
 mod instances;
 mod jobs;
@@ -155,6 +157,13 @@ enum Confirm {
     LinkProfileSaveSet {
         save_set: String,
     },
+    EditInstance {
+        id: String,
+        new_id: String,
+        old_dir: String,
+        new_dir: String,
+        steam_app_id: Option<u32>,
+    },
     DetachSaves,
     DiscardProfileChanges {
         profile: String,
@@ -206,6 +215,9 @@ enum DialogResult {
     },
     SaveSetSave(PathBuf),
     SaveSetOpen(PathBuf),
+    EditFolder(PathBuf),
+    DataExport(PathBuf),
+    DataImportSource(PathBuf),
 }
 
 /// Which save-set form the modal is showing.
@@ -248,11 +260,23 @@ enum Action {
     SelectInstance(String),
     SelectProfile(String),
     SetLanguage(String),
-    ToggleMod { id: String, enabled: bool },
-    MoveMod { id: String, position: usize },
-    RequestRemoveMod { id: String, name: String },
+    ToggleMod {
+        id: String,
+        enabled: bool,
+    },
+    MoveMod {
+        id: String,
+        position: usize,
+    },
+    RequestRemoveMod {
+        id: String,
+        name: String,
+    },
     RemoveMod(String),
-    RequestDeleteMod { id: String, name: String },
+    RequestDeleteMod {
+        id: String,
+        name: String,
+    },
     DeleteMod(String),
     OpenMod(String),
     ExportMod(String),
@@ -281,8 +305,14 @@ enum Action {
     ActivateSaveSet(String),
     ShowSaveSetForm(SaveSetFormKind),
     CreateSaveSet(String),
-    CloneSaveSet { source: String, name: String },
-    RenameSaveSet { id: String, name: String },
+    CloneSaveSet {
+        source: String,
+        name: String,
+    },
+    RenameSaveSet {
+        id: String,
+        name: String,
+    },
     RequestDeleteSaveSet(String),
     ConfirmDeleteSaveSet(String),
     RequestDetachSaves,
@@ -313,9 +343,32 @@ enum Action {
     SetShowConsole(bool),
     ShowInstanceForm,
     OpenGameDir,
+    ShowInstanceEdit,
+    CancelInstanceEdit,
+    SaveInstanceEdit,
+    BrowseInstanceDir,
+    ApplyInstanceEdit {
+        id: String,
+        new_id: String,
+        game_dir: String,
+        steam_app_id: Option<u32>,
+    },
+    MoveInstance {
+        id: String,
+        offset: isize,
+    },
+    DetectEditSteam,
     CheckUpdates,
     SetCheckUpdates(bool),
+    SetUpdateChannel(Channel),
     OpenReleaseUrl(String),
+    BrowseDataExport,
+    BrowseDataImportZip,
+    BrowseDataImportDir,
+    RunDataImport {
+        source: PathBuf,
+        categories: DataCategories,
+    },
     ShowProfileForm,
     Start(Box<JobInput>),
 }
@@ -348,6 +401,8 @@ pub struct App {
     profile_id: String,
     rows: Vec<ModRow>,
     conflicts: Vec<Conflict>,
+    conflict_search: String,
+    conflict_filter: Option<String>,
     status: Option<Status>,
     logs: Vec<LogEntry>,
     error: Option<String>,
@@ -362,6 +417,11 @@ pub struct App {
     new_game_name: String,
     new_game_exe: String,
     new_steam_app_id: String,
+    show_instance_edit: bool,
+    edit_instance_id: String,
+    edit_instance_location: String,
+    edit_instance_new_id: String,
+    edit_instance_steam_app_id: String,
     draft_game: Option<GameDefinition>,
     deploy_before_launch: bool,
     confirm_save_set_switch: bool,
@@ -386,10 +446,12 @@ pub struct App {
     show_console: bool,
     console_owned: bool,
     check_updates: bool,
+    update_channel: Channel,
     update_check: Option<Receiver<fh2mm_core::Result<UpdateCheck>>>,
     update_check_manual: bool,
     update_available: Option<UpdateAvailable>,
     update_note: Option<String>,
+    data_import: Option<data::DataImportModal>,
 }
 
 impl App {
@@ -415,6 +477,10 @@ impl App {
             .as_ref()
             .and_then(|config| config.check_updates)
             .unwrap_or(true);
+        let update_channel = config
+            .as_ref()
+            .and_then(|config| config.update_channel)
+            .unwrap_or_default();
         let console_state = crate::console::init(show_console);
         let translator = Translator::load(Some(&data_root), &language);
         let languages = i18n::available(&data_root);
@@ -431,6 +497,8 @@ impl App {
             profile_id: String::new(),
             rows: Vec::new(),
             conflicts: Vec::new(),
+            conflict_search: String::new(),
+            conflict_filter: None,
             status: None,
             logs: Vec::new(),
             error: None,
@@ -445,6 +513,11 @@ impl App {
             new_game_name: String::new(),
             new_game_exe: String::new(),
             new_steam_app_id: String::new(),
+            show_instance_edit: false,
+            edit_instance_id: String::new(),
+            edit_instance_location: String::new(),
+            edit_instance_new_id: String::new(),
+            edit_instance_steam_app_id: String::new(),
             draft_game: None,
             deploy_before_launch,
             confirm_save_set_switch,
@@ -469,10 +542,12 @@ impl App {
             show_console,
             console_owned: console_state.owned,
             check_updates,
+            update_channel,
             update_check: None,
             update_check_manual: false,
             update_available: None,
             update_note: None,
+            data_import: None,
         };
         match migrate::run_if_needed(&app.data_root) {
             Ok(Some(report)) => {
@@ -595,6 +670,10 @@ impl App {
         }
 
         let config = config::load(&self.data_root).ok();
+        if let Some(config) = &config {
+            instance::sort_by_order(&mut self.instances, &config.instance_order);
+        }
+        let previous_instance = self.instance_id.clone();
         let chosen = self
             .instance_id
             .clone()
@@ -606,6 +685,10 @@ impl App {
             })
             .or_else(|| self.instances.first().map(|item| item.id.clone()));
 
+        if previous_instance != chosen {
+            self.conflict_search.clear();
+            self.conflict_filter = None;
+        }
         self.instance_id = chosen;
 
         let Some(instance_id) = self.instance_id.clone() else {
@@ -808,6 +891,8 @@ impl App {
         self.profile_id.clear();
         self.rows.clear();
         self.conflicts.clear();
+        self.conflict_search.clear();
+        self.conflict_filter = None;
         self.status = None;
         self.save_sets.clear();
         self.save_set_id.clear();
@@ -861,6 +946,11 @@ impl eframe::App for App {
                     let show_instance_form = self.show_instance_form || self.instances.is_empty();
                     if show_instance_form {
                         self.draw_instance_form(ui, &mut actions, !self.instances.is_empty());
+                        ui.separator();
+                    }
+
+                    if self.show_instance_edit {
+                        self.draw_instance_edit_form(ui, &mut actions);
                         ui.separator();
                     }
 
@@ -933,11 +1023,24 @@ impl eframe::App for App {
                         DiscardAction::RestoreProfile => Action::ApplyRestoreProfile,
                         DiscardAction::LoadFile(path) => Action::ApplyLoadFile(path),
                     }),
+                    Confirm::EditInstance {
+                        id,
+                        new_id,
+                        new_dir,
+                        steam_app_id,
+                        ..
+                    } => actions.push(Action::ApplyInstanceEdit {
+                        id,
+                        new_id,
+                        game_dir: new_dir,
+                        steam_app_id,
+                    }),
                 }
             }
         }
 
         self.draw_saveset_form(&ctx, &mut actions);
+        self.draw_data_import_modal(&ctx, &mut actions);
 
         for action in actions {
             self.apply(action);

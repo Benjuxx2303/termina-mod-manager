@@ -70,6 +70,11 @@ fn remove_journal(data_root: &Path, instance_id: &str) -> Result<()> {
     }
 }
 
+/// `true` when a switch journal is waiting to be replayed.
+pub(super) fn has_journal(data_root: &Path, instance_id: &str) -> bool {
+    journal_path(data_root, instance_id).is_file()
+}
+
 /// Completes a switch left unfinished by an earlier interruption.
 pub(super) fn recover_switch(data_root: &Path, instance_id: &str) -> Result<()> {
     let Some(journal) = load_journal(data_root, instance_id)? else {

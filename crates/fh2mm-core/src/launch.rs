@@ -64,7 +64,9 @@ pub fn launch(data_root: &Path, instance_id: &str, method: LaunchMethod) -> Resu
 
     match method {
         LaunchMethod::Steam => {
-            let app_id = game.steam_app_id.ok_or(Error::NoSteamAppId)?;
+            let app_id = instance
+                .effective_steam_app_id(&game)
+                .ok_or(Error::NoSteamAppId)?;
             steam::launch(app_id)?;
             report.url = Some(steam::run_game_url(app_id));
         }

@@ -83,7 +83,8 @@ pub(crate) fn run_instance(data_root: &Path, command: InstanceCommand) -> Result
         }
         InstanceCommand::List => {
             let config = config::load(data_root)?;
-            let instances = instance::list(data_root)?;
+            let mut instances = instance::list(data_root)?;
+            instance::sort_by_order(&mut instances, &config.instance_order);
             if instances.is_empty() {
                 println!("{}", t("instance.empty"));
                 return Ok(());
@@ -122,6 +123,36 @@ pub(crate) fn run_instance(data_root: &Path, command: InstanceCommand) -> Result
             instance::load(data_root, &id)?;
             config::set_active_instance(data_root, &id)?;
             println!("{}", tf("instance.active", &[("id", id)]));
+            Ok(())
+        }
+        InstanceCommand::Edit {
+            id,
+            game_dir,
+            new_id,
+            steam_app_id,
+            clear_steam_app_id,
+        } => {
+            let mut instance = instance::load(data_root, &id)?;
+            if let Some(dir) = game_dir {
+                instance = instance::set_game_dir(data_root, &instance.id, &dir)?;
+            }
+            if let Some(target) = new_id {
+                instance = instance::rename_id(data_root, &instance.id, &target)?;
+            }
+            if clear_steam_app_id {
+                instance = instance::set_steam_app_id(data_root, &instance.id, None)?;
+            } else if let Some(app_id) = steam_app_id {
+                instance = instance::set_steam_app_id(data_root, &instance.id, Some(app_id))?;
+            }
+            println!("{}", tf("instance.edit.done", &[("id", instance.id)]));
+            Ok(())
+        }
+        InstanceCommand::Order { ids } => {
+            let order = config::set_instance_order(data_root, &ids)?;
+            println!(
+                "{}",
+                tf("instance.order.saved", &[("order", order.join(", "))])
+            );
             Ok(())
         }
         InstanceCommand::Delete { id, yes } => {

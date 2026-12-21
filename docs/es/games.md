@@ -10,8 +10,15 @@ definición de Fear & Hunger 2 está embebida; el usuario puede agregar más en
 El asistente «Agregar juego» de la GUI elige la carpeta, detecta el motor y
 genera un borrador editable de la definición:
 
-- RPG Maker MV si existe `www/js/rpg_core.js`.
+- RPG Maker MV si existe `www/js/rpg_core.js` o `js/rpg_core.js`.
 - RPG Maker MZ si existe `js/rmmz_core.js` en la raíz.
+- Motores antiguos, detectados por sus archivos de scripts/datos o librerías
+  RGSS: RPG Maker 2000/2003 (`RPG_RT.exe` + `RPG_RT.ldb`), XP (`.rxdata`/
+  `.rgssad`/`RGSS1*`), VX (`.rvdata`/`.rgss2a`/`RGSS2*`) y VX Ace (`.rvdata2`/
+  `.rgss3a`/`RGSS3*`). Son informativos; solo MV y MZ generan los archivos
+  gestionados y la raíz de contenido por defecto.
+
+Ajustes muestra el motor detectado en la carpeta actual del juego de la instancia.
 
 Un juego sin Steam no tiene `steam_app_id`. El mismo motor no implica
 compatibilidad de mods: los recursos cifrados o las estructuras distintas
@@ -33,6 +40,21 @@ pueden no funcionar con overhauls.
 La carpeta del juego de la instancia se puede abrir en el gestor de archivos
 del sistema desde el menú «Más opciones» de la cabecera o desde Ajustes. Si la
 carpeta ya no existe, la GUI muestra `error.invalid_game_dir`.
+
+## Editar una instancia
+
+Ajustes permite editar la instancia activa: cambiar su carpeta de juego, su
+identificador (se renombra `instances/<id>/` y se actualizan `active_instance` e
+`instance_order` en `config.toml`), fijar un AppID de Steam propio de la
+instancia y reordenar las instancias del selector con ↑/↓ (la instancia activa
+es la que se muestra al iniciar el programa).
+
+Cambiar la carpeta del juego se rechaza si el juego está en ejecución, si hay
+un despliegue pendiente o si existe `deployed.json` (hay que restaurar antes).
+Si hay un conjunto de guardados activo, se copia en la carpeta nueva tras
+respaldar los guardados que hubiera; la carpeta antigua no se modifica. Los
+cambios de ubicación e identificador piden confirmación; la CLI tiene
+`instance edit` e `instance order`.
 
 ## Datos de Steam
 

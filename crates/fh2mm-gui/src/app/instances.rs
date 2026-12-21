@@ -292,6 +292,157 @@ impl App {
         }
     }
 
+    pub(in crate::app) fn open_instance_edit(&mut self) {
+        let Some(instance) = self.current.as_ref() else {
+            return;
+        };
+        self.show_instance_edit = true;
+        self.edit_instance_id = instance.id.clone();
+        self.edit_instance_location = instance.game_dir.display().to_string();
+        self.edit_instance_new_id = instance.id.clone();
+        self.edit_instance_steam_app_id = instance
+            .steam_app_id
+            .map(|id| id.to_string())
+            .unwrap_or_default();
+    }
+
+    pub(in crate::app) fn save_instance_edit(&mut self) {
+        let id = self.edit_instance_id.clone();
+        if id.is_empty() {
+            return;
+        }
+        let new_id = self.edit_instance_new_id.trim().to_string();
+        if paths::validate_id(&new_id).is_err() {
+            let message = self.t("instance.edit.invalid_id");
+            self.fail(message);
+            return;
+        }
+        let location = self.edit_instance_location.trim().to_string();
+        if location.is_empty() {
+            let message = self.t("instance.form.dir_required");
+            self.fail(message);
+            return;
+        }
+        let app_id_text = self.edit_instance_steam_app_id.trim().to_string();
+        let steam_app_id = if app_id_text.is_empty() {
+            None
+        } else {
+            match app_id_text.parse::<u32>() {
+                Ok(value) => Some(value),
+                Err(_) => {
+                    let message = self.t("game.wizard.app_id_invalid");
+                    self.fail(message);
+                    return;
+                }
+            }
+        };
+        let Some(instance) = self.current.as_ref() else {
+            return;
+        };
+        let old_dir = instance.game_dir.display().to_string();
+        let old_steam = instance.steam_app_id;
+        let location_changed = !paths::paths_equal(Path::new(&old_dir), Path::new(&location));
+        if location_changed || new_id != id {
+            self.pending = Some(PendingConfirm::new(Confirm::EditInstance {
+                id,
+                new_id,
+                old_dir,
+                new_dir: location,
+                steam_app_id,
+            }));
+        } else if old_steam != steam_app_id {
+            self.apply_instance_edit(&id, &new_id, &location, steam_app_id);
+        } else {
+            self.show_instance_edit = false;
+        }
+    }
+
+    pub(in crate::app) fn apply_instance_edit(
+        &mut self,
+        id: &str,
+        new_id: &str,
+        game_dir: &str,
+        steam_app_id: Option<u32>,
+    ) {
+        let dir = PathBuf::from(game_dir.trim());
+        let mut working = id.to_string();
+        let result: fh2mm_core::Result<()> = (|| {
+            let instance = instance::load(&self.data_root, id)?;
+            if !paths::paths_equal(&instance.game_dir, &dir) {
+                instance::set_game_dir(&self.data_root, id, &dir)?;
+            }
+            if new_id != id {
+                instance::rename_id(&self.data_root, id, new_id)?;
+                working = new_id.to_string();
+            }
+            instance::set_steam_app_id(&self.data_root, &working, steam_app_id)?;
+            Ok(())
+        })();
+        match result {
+            Ok(()) => {
+                let message = self.tf("instance.edit.done", &[("id", working.clone())]);
+                self.log(Level::Ok, message);
+                self.instance_id = Some(working);
+                self.show_instance_edit = false;
+                self.reload();
+            }
+            Err(err) => {
+                let message = self.error_text(&err);
+                self.fail(message);
+                self.reload();
+            }
+        }
+    }
+
+    pub(in crate::app) fn detect_edit_steam(&mut self) {
+        let location = self.edit_instance_location.trim().to_string();
+        let by_dir = if location.is_empty() {
+            None
+        } else {
+            steam::detect_app_by_dir(Path::new(&location))
+                .ok()
+                .flatten()
+        };
+        let found = by_dir.or_else(|| {
+            self.current_game
+                .as_ref()
+                .and_then(|definition| steam::detect_app_by_name(&definition.name).ok().flatten())
+        });
+        match found {
+            Some(app) => {
+                self.edit_instance_steam_app_id = app.app_id.to_string();
+                let message = self.tf(
+                    "game.wizard.steam.app_found",
+                    &[("id", app.app_id.to_string())],
+                );
+                self.log(Level::Info, message);
+            }
+            None => {
+                let message = self.t("game.wizard.steam.not_found");
+                self.fail(message);
+            }
+        }
+    }
+
+    pub(in crate::app) fn move_instance(&mut self, id: &str, offset: isize) {
+        let mut ids: Vec<String> = self.instances.iter().map(|item| item.id.clone()).collect();
+        let Some(position) = ids.iter().position(|item| item == id) else {
+            return;
+        };
+        let target = position as isize + offset;
+        if target < 0 || target as usize >= ids.len() {
+            return;
+        }
+        ids.swap(position, target as usize);
+        match config::set_instance_order(&self.data_root, &ids) {
+            Ok(order) => instance::sort_by_order(&mut self.instances, &order),
+            Err(err) => {
+                let message = self.error_text(&err);
+                self.fail(message);
+            }
+        }
+    }
+
     pub(in crate::app) fn reset_instance_form(&mut self) {
         self.new_instance_name.clear();
         self.new_instance_dir.clear();

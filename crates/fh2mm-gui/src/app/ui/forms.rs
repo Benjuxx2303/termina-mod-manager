@@ -147,6 +147,101 @@ impl App {
         });
     }
 
+    pub(in crate::app) fn draw_instance_edit_form(
+        &mut self,
+        ui: &mut egui::Ui,
+        actions: &mut Vec<Action>,
+    ) {
+        let title = self.t("instance.edit.title");
+        let name_label = self.t("common.name");
+        let name = self
+            .current
+            .as_ref()
+            .map(|i| i.name.clone())
+            .unwrap_or_default();
+        let game_dir_label = self.t("instance.form.game_dir");
+        let browse_label = self.t("common.browse");
+        let id_label = self.t("common.id");
+        let id_hint = self.t("instance.edit.id_hint");
+        let invalid_id = self.t("instance.edit.invalid_id");
+        let valid_id = paths::validate_id(self.edit_instance_new_id.trim()).is_ok();
+        let app_id_label = self.t("instance.edit.steam_app_id");
+        let app_id_hint = self.t("instance.edit.steam_app_id_hint");
+        let detect_label = self.t("game.wizard.detect_steam");
+        let detect_hint = self.t("game.wizard.detect_steam_hint");
+        let save_label = self.t("common.save");
+        let cancel_label = self.t("common.cancel");
+        let busy = self.job.is_some() || self.pending.is_some();
+
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.strong(title);
+            egui::Grid::new("form-editar-instancia")
+                .num_columns(2)
+                .spacing([8.0, 6.0])
+                .show(ui, |ui| {
+                    ui.label(name_label);
+                    ui.label(name);
+                    ui.end_row();
+
+                    ui.label(game_dir_label);
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.edit_instance_location)
+                                .desired_width(420.0),
+                        );
+                        if ui
+                            .add_enabled(self.dialog.is_none(), egui::Button::new(browse_label))
+                            .clicked()
+                        {
+                            actions.push(Action::BrowseInstanceDir);
+                        }
+                    });
+                    ui.end_row();
+
+                    ui.label(id_label);
+                    ui.vertical(|ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.edit_instance_new_id)
+                                .hint_text(id_hint)
+                                .desired_width(260.0),
+                        );
+                        if !valid_id {
+                            ui.colored_label(warn_color(), invalid_id);
+                        }
+                    });
+                    ui.end_row();
+
+                    ui.label(app_id_label);
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.edit_instance_steam_app_id)
+                                .hint_text(app_id_hint)
+                                .desired_width(260.0),
+                        );
+                        if ui.button(detect_label).on_hover_text(detect_hint).clicked() {
+                            actions.push(Action::DetectEditSteam);
+                        }
+                    });
+                    ui.end_row();
+                });
+
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(!busy && valid_id, egui::Button::new(save_label))
+                    .clicked()
+                {
+                    actions.push(Action::SaveInstanceEdit);
+                }
+                if ui
+                    .add_enabled(!busy, egui::Button::new(cancel_label))
+                    .clicked()
+                {
+                    actions.push(Action::CancelInstanceEdit);
+                }
+            });
+        });
+    }
+
     pub(in crate::app) fn draw_profile_controls(
         &mut self,
         ui: &mut egui::Ui,

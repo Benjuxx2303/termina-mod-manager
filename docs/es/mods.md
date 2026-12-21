@@ -31,8 +31,10 @@ juego hasta el próximo despliegue.
 ## Conflictos
 
 Hay un conflicto cuando dos o más mods habilitados proporcionan la misma ruta.
-La interfaz muestra qué mod gana (el último en el orden del perfil) y cuáles
-pierden.
+La interfaz muestra una tabla con ruta, ganador y perdedores por nombre visible
+del mod, un buscador, contadores por mod (al pulsar uno se filtra) y una marca
+para los archivos compartidos gestionados. Gana el último mod en el orden del
+perfil.
 
 ## Archivos gestionados y adaptadores
 

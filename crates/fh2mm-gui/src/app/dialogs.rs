@@ -47,6 +47,27 @@ impl App {
         });
     }
 
+    /// Opens a native folder picker for the edit-instance form.
+    pub(in crate::app) fn open_edit_folder_dialog(&mut self) {
+        if self.dialog.is_some() {
+            return;
+        }
+        let start = config::load(&self.data_root)
+            .ok()
+            .and_then(|config| config.last_dir);
+        let (tx, rx) = mpsc::channel();
+        self.dialog = Some(rx);
+        std::thread::spawn(move || {
+            let mut dialog = rfd::FileDialog::new();
+            if let Some(dir) = start.filter(|dir| dir.is_dir()) {
+                dialog = dialog.set_directory(dir);
+            }
+            if let Some(folder) = dialog.pick_folder() {
+                let _ = tx.send(DialogResult::EditFolder(folder));
+            }
+        });
+    }
+
     /// Opens a multi-select archive picker on its own thread.
     pub(in crate::app) fn open_files_dialog(&mut self) {
         if self.dialog.is_some() {
@@ -197,6 +218,74 @@ impl App {
         });
     }
 
+    /// Opens a native save dialog for exporting the portable data.
+    pub(in crate::app) fn open_data_export_dialog(&mut self) {
+        if self.dialog.is_some() {
+            return;
+        }
+        let start = config::load(&self.data_root)
+            .ok()
+            .and_then(|config| config.last_dir);
+        let filter = self.t("dialog.filter.data_zip");
+        let suggested = transfer::export_file_name();
+        let (tx, rx) = mpsc::channel();
+        self.dialog = Some(rx);
+        std::thread::spawn(move || {
+            let mut dialog = rfd::FileDialog::new()
+                .add_filter(filter, &["zip"])
+                .set_file_name(suggested);
+            if let Some(dir) = start.filter(|dir| dir.is_dir()) {
+                dialog = dialog.set_directory(dir);
+            }
+            if let Some(path) = dialog.save_file() {
+                let _ = tx.send(DialogResult::DataExport(path));
+            }
+        });
+    }
+
+    /// Opens a native picker for a portable data ZIP.
+    pub(in crate::app) fn open_data_import_zip_dialog(&mut self) {
+        if self.dialog.is_some() {
+            return;
+        }
+        let start = config::load(&self.data_root)
+            .ok()
+            .and_then(|config| config.last_dir);
+        let filter = self.t("dialog.filter.data_zip");
+        let (tx, rx) = mpsc::channel();
+        self.dialog = Some(rx);
+        std::thread::spawn(move || {
+            let mut dialog = rfd::FileDialog::new().add_filter(filter, &["zip"]);
+            if let Some(dir) = start.filter(|dir| dir.is_dir()) {
+                dialog = dialog.set_directory(dir);
+            }
+            if let Some(path) = dialog.pick_file() {
+                let _ = tx.send(DialogResult::DataImportSource(path));
+            }
+        });
+    }
+
+    /// Opens a native folder picker for a portable data folder.
+    pub(in crate::app) fn open_data_import_dir_dialog(&mut self) {
+        if self.dialog.is_some() {
+            return;
+        }
+        let start = config::load(&self.data_root)
+            .ok()
+            .and_then(|config| config.last_dir);
+        let (tx, rx) = mpsc::channel();
+        self.dialog = Some(rx);
+        std::thread::spawn(move || {
+            let mut dialog = rfd::FileDialog::new();
+            if let Some(dir) = start.filter(|dir| dir.is_dir()) {
+                dialog = dialog.set_directory(dir);
+            }
+            if let Some(folder) = dialog.pick_folder() {
+                let _ = tx.send(DialogResult::DataImportSource(folder));
+            }
+        });
+    }
+
     /// `<instance>-<profile>-<set>-<stamp>.zip` for the selected set.
     pub(in crate::app) fn suggested_saveset_file_name(&self) -> String {
         let instance_name = self
@@ -288,6 +377,24 @@ impl App {
                     self.remember_dir(&parent);
                 }
                 self.import_saveset(path);
+            }
+            Some(DialogResult::EditFolder(folder)) => {
+                self.remember_dir(&folder);
+                self.edit_instance_location = folder.display().to_string();
+            }
+            Some(DialogResult::DataExport(path)) => {
+                if let Some(parent) = path.parent() {
+                    let parent = parent.to_path_buf();
+                    self.remember_dir(&parent);
+                }
+                self.start_data_export(path);
+            }
+            Some(DialogResult::DataImportSource(path)) => {
+                if let Some(parent) = path.parent() {
+                    let parent = parent.to_path_buf();
+                    self.remember_dir(&parent);
+                }
+                self.prepare_data_import(path);
             }
             None => {}
         }
@@ -420,6 +527,34 @@ impl App {
                 tr.t("saveset.detach.confirm.yes"),
                 None,
             ),
+            Confirm::EditInstance {
+                id,
+                new_id,
+                old_dir,
+                new_dir,
+                ..
+            } => {
+                let mut lines = Vec::new();
+                if new_id != id {
+                    lines.push(tr.tf(
+                        "instance.edit.confirm.id",
+                        &[("old", id.clone()), ("new", new_id.clone())],
+                    ));
+                }
+                if new_dir != old_dir {
+                    lines.push(tr.tf(
+                        "instance.edit.confirm.location",
+                        &[("old", old_dir.clone()), ("new", new_dir.clone())],
+                    ));
+                }
+                (
+                    tr.t("instance.edit.confirm.title"),
+                    lines,
+                    Some(tr.t("instance.edit.confirm.note")),
+                    tr.t("instance.edit.confirm.yes"),
+                    None,
+                )
+            }
             Confirm::DiscardProfileChanges { profile, .. } => (
                 tr.t("profile.snapshot.discard.title"),
                 vec![tr.tf(

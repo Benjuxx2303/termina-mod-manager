@@ -64,6 +64,9 @@ pub enum OperationError {
     GameFilesAlreadyModded { path: String },
     MultiVolumeRar,
     InvalidSwitchState,
+    InstanceDeployed,
+    SwitchInProgress,
+    NoDataSelected,
 }
 
 impl OperationError {
@@ -93,6 +96,9 @@ impl OperationError {
             Self::GameFilesAlreadyModded { .. } => "error.game_files_already_modded",
             Self::MultiVolumeRar => "error.multi_volume_rar",
             Self::InvalidSwitchState => "error.invalid_switch_state",
+            Self::InstanceDeployed => "error.instance_deployed",
+            Self::SwitchInProgress => "error.switch_in_progress",
+            Self::NoDataSelected => "error.no_data_selected",
         }
     }
 
@@ -116,7 +122,10 @@ impl OperationError {
             | Self::DirectLaunchUnsupported
             | Self::NoFreeNameWhileCopying
             | Self::MultiVolumeRar
-            | Self::InvalidSwitchState => Vec::new(),
+            | Self::InvalidSwitchState
+            | Self::InstanceDeployed
+            | Self::SwitchInProgress
+            | Self::NoDataSelected => Vec::new(),
             Self::DuplicatePaths { path }
             | Self::DirectoryWhereFileExpected { path }
             | Self::DeploymentMethodMissing { path }
@@ -197,6 +206,15 @@ impl std::fmt::Display for OperationError {
             Self::InvalidSwitchState => {
                 write!(f, "the saved switch state is corrupted or incomplete")
             }
+            Self::InstanceDeployed => write!(
+                f,
+                "the instance still has a deployment; restore the original files first"
+            ),
+            Self::SwitchInProgress => write!(
+                f,
+                "a save-set switch is pending; finish the save operation first"
+            ),
+            Self::NoDataSelected => write!(f, "no data category was selected"),
         }
     }
 }
@@ -472,6 +490,12 @@ pub enum Error {
 
     #[error("invalid update response: {message}")]
     UpdateResponse { message: String },
+
+    #[error("not a portable data folder or ZIP: {}", .0.display())]
+    InvalidImportSource(PathBuf),
+
+    #[error("unsupported data export format {version} in {}", .path.display())]
+    UnsupportedImportFormat { path: PathBuf, version: u32 },
 }
 
 impl Error {
@@ -530,6 +554,8 @@ impl Error {
             Self::UpdateRequest { .. } => "error.update_request",
             Self::UpdateStatus { .. } => "error.update_status",
             Self::UpdateResponse { .. } => "error.update_response",
+            Self::InvalidImportSource(_) => "error.invalid_import_source",
+            Self::UnsupportedImportFormat { .. } => "error.unsupported_import_format",
         }
     }
 
@@ -550,6 +576,11 @@ impl Error {
             | Self::SavesNotAdopted
             | Self::GameRunning
             | Self::NoSteamAppId => Vec::new(),
+            Self::InvalidImportSource(path) => vec![("path", path.display().to_string())],
+            Self::UnsupportedImportFormat { path, version } => vec![
+                ("path", path.display().to_string()),
+                ("version", version.to_string()),
+            ],
             Self::CurrentExe(message) => vec![("message", message.clone())],
             Self::InvalidExePath(path)
             | Self::InvalidPath(path)
