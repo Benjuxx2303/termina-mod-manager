@@ -46,7 +46,7 @@ carpeta ya no existe, la GUI muestra `error.invalid_game_dir`.
 Ajustes permite editar la instancia activa: cambiar su carpeta de juego, su
 identificador (se renombra `instances/<id>/` y se actualizan `active_instance` e
 `instance_order` en `config.toml`), fijar un AppID de Steam propio de la
-instancia y reordenar las instancias del selector con ↑/↓ (la instancia activa
+instancia y reordenar las instancias del selector con «Subir»/«Bajar» (la instancia activa
 es la que se muestra al iniciar el programa).
 
 Cambiar la carpeta del juego se rechaza si el juego está en ejecución, si hay

@@ -261,8 +261,10 @@ impl App {
                     }
                     ui.label(text);
                     if ui
-                        .add_enabled(!busy && index > 0, egui::Button::new("↑"))
-                        .on_hover_text(self.t("instance.order.up"))
+                        .add_enabled(
+                            !busy && index > 0,
+                            egui::Button::new(self.t("instance.order.up")),
+                        )
                         .clicked()
                     {
                         actions.push(Action::MoveInstance {
@@ -271,8 +273,10 @@ impl App {
                         });
                     }
                     if ui
-                        .add_enabled(!busy && index + 1 < count, egui::Button::new("↓"))
-                        .on_hover_text(self.t("instance.order.down"))
+                        .add_enabled(
+                            !busy && index + 1 < count,
+                            egui::Button::new(self.t("instance.order.down")),
+                        )
                         .clicked()
                     {
                         actions.push(Action::MoveInstance { id, offset: 1 });

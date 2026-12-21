@@ -46,7 +46,7 @@ Settings lets you edit the active instance: change its game folder, its
 identifier (its data directory `instances/<id>/` is renamed and
 `active_instance`/`instance_order` in `config.toml` are updated), set a
 per-instance Steam AppID override, and reorder the instances in the selector
-with ↑/↓ (the active instance is the one selected when the program starts).
+with «Move up»/«Move down» (the active instance is the one selected when the program starts).
 
 Changing the game folder is refused while the game is running, while a
 deployment is pending, or while `deployed.json` still exists (restore first).
