@@ -8,6 +8,9 @@
 /data/
 portable.flag
 
+# Revisión local de la GUI
+.gui-review/
+
 # Exports y registros personales
 *.fh2profile
 *.log

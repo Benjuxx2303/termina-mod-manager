@@ -1347,7 +1347,7 @@ dependencies = [
 
 [[package]]
 name = "fh2mm-cli"
-version = "0.2.1"
+version = "0.3.0-nightly.1"
 dependencies = [
  "clap",
  "fh2mm-core",
@@ -1356,7 +1356,7 @@ dependencies = [
 
 [[package]]
 name = "fh2mm-core"
-version = "0.2.1"
+version = "0.3.0-nightly.1"
 dependencies = [
  "blake3",
  "junction",
@@ -1381,7 +1381,7 @@ dependencies = [
 
 [[package]]
 name = "fh2mm-gui"
-version = "0.2.1"
+version = "0.3.0-nightly.1"
 dependencies = [
  "eframe",
  "fh2mm-core",
